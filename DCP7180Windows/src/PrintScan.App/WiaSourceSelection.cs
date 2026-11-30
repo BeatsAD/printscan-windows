@@ -8,6 +8,7 @@ internal sealed record WiaSelectedSource<T>(T Item, string Source, string Method
 // can be exercised without a printer. The worker supplies the real WIA adapter.
 internal static class WiaSourceSelection
 {
+    public const int HandlingCapabilities = 3086;
     public const int HandlingSelect = 3088;
     public const int ItemCategory = 4125;
     public const int PaperEmpty = unchecked((int)0x80210003);
@@ -22,7 +23,7 @@ internal static class WiaSourceSelection
     };
 
     public static WiaSelectedSource<T> Select<T>(T device, string source, Func<T, IEnumerable<T>> children,
-        Func<T, int, object?> read, Func<T, int, int, bool, bool> write) where T : class
+        Func<T, int, object?> read, Func<T, int, int, bool, bool> write, bool allowFixedFlatbed = false) where T : class
     {
         string name = Name(source), wanted = source == "feeder" ? FeederCategory : FlatbedCategory;
         int expected = source == "feeder" ? 1 : 2;
@@ -37,17 +38,25 @@ internal static class WiaSourceSelection
         if (legacy)
         {
             if (!write(device, HandlingSelect, expected, true) || RootMode() is not { } actual || (actual & 3) != expected)
-                throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动未切换到{name}。请核对来源和 Brother 驱动后再扫描。");
+                throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动未切换到{name}。请核对来源和扫描仪驱动后再扫描。");
             // A source change can replace or reorder the legacy child items.
             items = children(device).ToList();
             rootMode = RootMode();
         }
         T? item = items.FirstOrDefault(node => IsCategory(Category(node), wanted));
         if (item == null && legacy && !items.Any(IsSource)) item = items.FirstOrDefault();
+        bool fixedFlatbed = false;
+        // A legacy flatbed-only driver can omit a configurable source selector.
+        if (item == null && allowFixedFlatbed && source == "flatbed" && rootMode == null &&
+            items.Count == 1 && string.IsNullOrEmpty(Category(items[0])) && HasOnlyFlatbed(device, read))
+        {
+            item = items[0];
+            fixedFlatbed = true;
+        }
         if (item == null)
-            throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动没有提供{name}来源。请检查绑定的扫描仪和 Brother 驱动。");
+            throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动没有提供{name}来源。请检查所选扫描仪和驱动。");
         if (!legacy && source == "feeder") write(item, HandlingSelect, 32, false); // WIA 2 FRONT_ONLY.
-        var selected = new WiaSelectedSource<T>(item, source, legacy ? "legacy-root" : "category-item", Category(item), rootMode);
+        var selected = new WiaSelectedSource<T>(item, source, legacy ? "legacy-root" : fixedFlatbed ? "fixed-flatbed" : "category-item", Category(item), rootMode);
         Verify(selected, device, read);
         return selected;
     }
@@ -59,9 +68,14 @@ internal static class WiaSourceSelection
         bool wrongCategory = selected.Method == "category-item" ? !IsCategory(category, wanted)
             : (IsCategory(category, FlatbedCategory) || IsCategory(category, FeederCategory)) && !IsCategory(category, wanted);
         bool wrongRoot = selected.Method == "legacy-root" && (read(device, HandlingSelect) is not { } actual || (Convert.ToInt32(actual) & 3) != (selected.Source == "feeder" ? 1 : 2));
-        if (wrongCategory || wrongRoot)
-            throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动的实际来源与所选{Name(selected.Source)}不一致。请检查 Brother 驱动后再扫描。");
+        bool fixedSourceChanged = selected.Method == "fixed-flatbed" &&
+            (!HasOnlyFlatbed(device, read) || read(device, HandlingSelect) != null || !string.IsNullOrEmpty(category));
+        if (wrongCategory || wrongRoot || fixedSourceChanged)
+            throw new ScanFailureException(ScanFailureCode.Driver, $"扫描驱动的实际来源与所选{Name(selected.Source)}不一致。请检查扫描仪驱动后再扫描。");
     }
+
+    static bool HasOnlyFlatbed<T>(T device, Func<T, int, object?> read) =>
+        read(device, HandlingCapabilities) is { } value && (Convert.ToInt32(value) & 3) == 2;
 
     static bool IsCategory(string? actual, string wanted) => string.Equals(actual, wanted, StringComparison.OrdinalIgnoreCase);
 
@@ -70,11 +84,11 @@ internal static class WiaSourceSelection
     public static string DescribeError(int hresult, string? source) => hresult switch
     {
         PaperEmpty when source == "feeder" => "自动进稿器没有原稿，请放好纸张后重试。",
-        PaperEmpty when source == "flatbed" => "平板玻璃扫描失败：驱动返回进稿器缺纸（0x80210003）。请检查扫描来源和 Brother 驱动后重试。",
+        PaperEmpty when source == "flatbed" => "平板玻璃扫描失败：驱动返回进稿器缺纸（0x80210003）。请检查扫描来源和扫描仪驱动后重试。",
         unchecked((int)0x80210006) => "扫描仪忙碌，请等待设备空闲后重试。",
         unchecked((int)0x80210002) => "驱动报告卡纸。请检查进稿器和设备面板，清除卡纸后再扫描。",
-        unchecked((int)0x80210005) => "扫描仪离线，请检查电源和网络。",
-        unchecked((int)0x8021000A) => "无法与扫描仪通信。请确认设备已开机并连入网络，再检测连接。",
+        unchecked((int)0x80210005) => "扫描仪离线，请检查电源和连接。",
+        unchecked((int)0x8021000A) => "无法与扫描仪通信。请确认设备已开机，并检查 USB 或网络连接后重试。",
         unchecked((int)0x8021000D) => "扫描仪正在被其他程序使用。请关闭使用扫描仪的窗口，或等当前任务完成后重试。",
         unchecked((int)0x80210016) => "扫描盖未关闭。",
         _ => $"{(source == null ? "查找扫描仪失败" : Name(source) + "扫描失败")}。请检查设备并在电脑上查看诊断（0x{hresult:X8}）。"

@@ -1,6 +1,6 @@
 # 打印与扫描 · PrintScan for Windows
 
-在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。Brother DCP-7180DN 还支持平板与自动进稿器扫描、机身面板扫描和手机扫码远程扫描。
+在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。电脑扫描可选择 Windows 识别的 WIA 扫描仪。Brother DCP-7180DN 还支持机身面板扫描和手机扫码远程扫描。
 
 ## 批量打印
 
@@ -10,11 +10,15 @@
 
 批量打印可使用已安装的 USB、网络或共享打印队列。打印和 Brother 扫描各自配置。
 
-## Brother DCP-7180DN 扫描
+## 电脑扫描（WIA）
 
-1. 在 Windows 10/11 x64 安装 Brother 官方网络 WIA 驱动。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
-2. 在「设置 → Brother 扫描连接」填写设备的局域网 IPv4 地址，检测后绑定对应的扫描仪。
-3. 「扫描」支持 PDF 和逐页 JPEG。机身操作可启用「面板扫描」并按提示选择电脑。手机远程扫描使用内置 Tailscale 通道，首次配对需电脑批准，设备旁需事先放好原稿。
+1. 连接 USB 或网络扫描仪，安装设备的 WIA 驱动，并确认 Windows 能识别。 [Microsoft WIA](https://learn.microsoft.com/en-us/windows-hardware/drivers/image/windows-image-acquisition-drivers)
+2. 在「扫描 → 选择扫描仪…」点击「查找」，选择设备。也可以在「设置 → 电脑扫描」更换。
+3. 选择设备支持的平板或自动进稿器、颜色和分辨率，再发起扫描。可保存为 PDF 或逐页 JPEG。新选设备使用驱动默认的扫描区域。
+
+## Brother DCP-7180DN 机身与手机扫描
+
+在「设置 → Brother 扫描连接」填写局域网 IPv4 地址，检测后绑定对应的 DCP-7180DN。机身扫描在「面板扫描」中启用，手机可从「手机扫描」扫码配对。电脑扫描仪与 Brother 绑定各自保存。已有有效 Brother 绑定默认继续供电脑扫描使用，直到用户为电脑扫描选择设备。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
 
 ## 从源码构建
 
@@ -38,6 +42,7 @@ py -3 scripts/sync-phone-web.py
 py -3 scripts/sync-phone-web.py --check
 go -C DCP7180Windows/remote-server test ./...
 dotnet run --project DCP7180Windows/tests/PrintScan.Tests -- DCP7180Windows/output/core-test-run
+dotnet run --project DCP7180Windows/tests/PrintScan.ScanSource.Tests -- DCP7180Windows/output/wia-test-run
 ```
 
 每次运行核心测试请使用新的测试输出目录。默认测试使用模拟设备。安装体验、真实出纸、WIA 扫描及手机公网连接需要在实际环境验收。

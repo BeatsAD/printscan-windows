@@ -15,13 +15,19 @@ internal sealed partial class MainForm
         page.Updates.Add(() => { label.Text = FolderName(settings.OutputFolder); hints.SetToolTip(label, settings.OutputFolder); });
         return new FormRow("保存到", label, ActionButton("更改…", ChooseOutputFolder, quiet: true));
     }
-    void AddScanOptions(UtilityPage page, GroupPanel group, Func<ScanParameters> get, Action<ScanParameters> set, bool format = true, bool paper = false, Action? sourceChanged = null)
+    void AddScanOptions(UtilityPage page, GroupPanel group, Func<ScanParameters> get, Action<ScanParameters> set, bool format = true, Func<string>? paper = null, Action? sourceChanged = null)
     {
         var initial = get(); var source = Ui.Combo(["平板玻璃", "自动进稿器"], initial.Source == "feeder" ? 1 : 0);
         var color = Ui.Combo(["彩色", "灰度"], initial.Color == "gray" ? 1 : 0); var dpi = Ui.Combo(["150 dpi", "300 dpi", "600 dpi"], Array.IndexOf(new[] { 150, 300, 600 }, initial.Resolution));
         var type = Ui.Combo(["PDF", "JPEG"], initial.Format == "jpeg" ? 1 : 0);
         group.AddRow(new FormRow("来源", source)); group.AddRow(new FormRow("颜色", color)); group.AddRow(new FormRow("分辨率", dpi));
-        if (format) group.AddRow(new FormRow("格式", type)); if (paper) group.AddRow(new FormRow("纸张", Ui.Field("A4")));
+        if (format) group.AddRow(new FormRow("格式", type));
+        if (paper != null)
+        {
+            var paperSize = Ui.Field(paper());
+            group.AddRow(new FormRow("纸张", paperSize));
+            page.Updates.Add(() => paperSize.Text = paper());
+        }
         void SaveOptions(object? sender, EventArgs e)
         {
             try
@@ -48,7 +54,7 @@ internal sealed partial class MainForm
         page.Footer(ActionButton("扫描文稿", () => { navigation.SelectedIndex = 2; return Task.CompletedTask; }), ActionButton("打印文件…", () => { navigation.SelectedIndex = 1; return ChoosePrintFile(); }, true));
         page.Updates.Add(() =>
         {
-            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; scanner.Text = ScannerBound ? settings.ScannerName + " · 已绑定" : "未绑定";
+            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; scanner.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
             identity.Set(!deviceChecked ? "正在检查…" : printerStatus?.State ?? connectionError ?? "未连接", warning: deviceChecked && printerStatus == null, active: !deviceChecked);
             hints.SetToolTip(identity, connectionError); toner.Amount = printerStatus?.Toner; jobs.Text = printerStatus == null ? "—" : printerStatus.QueuedJobs + " 个";
         }); return page;
@@ -56,15 +62,19 @@ internal sealed partial class MainForm
     UtilityPage ScanPage()
     {
         var page = new UtilityPage("扫描"); Help(page, "帮助", "放好原稿后开始扫描。平板单页，自动进稿器连续收页；PDF 合并本次页面，JPEG 逐页保存。取消或异常时尽可能保留已收页面。");
-        var status = new StatusLine { AccessibleName = "扫描状态" }; var scannerCard = new GroupPanel(); scannerCard.AddRow(status); page.Add(scannerCard);
-        var bindScanner = ActionButton("绑定扫描仪…", ChooseScanner, quiet: true);
+        var status = new StatusLine { AccessibleName = "扫描状态" };
+        var scannerCard = new GroupPanel();
+        var scannerName = Ui.Field("");
+        var chooseScanner = ActionButton("选择扫描仪…", () => ChooseScanner(requireDcp7180Dn: false), quiet: true);
+        scannerCard.AddRow(new FormRow("扫描仪", scannerName, chooseScanner));
+        scannerCard.AddRow(status); page.Add(scannerCard);
         var changeFolder = ActionButton("更改保存位置…", ChooseOutputFolder, quiet: true);
         var diagnose = ActionButton("查看诊断", () => { OpenDiagnostic(); return Task.CompletedTask; }, quiet: true);
-        status.Actions.Controls.AddRange([bindScanner, changeFolder, diagnose]);
-        AddScanOptions(page, page.Section("扫描设置"), () => settings.Scan, v => settings.Scan = v, format: false, paper: true,
+        status.Actions.Controls.AddRange([changeFolder, diagnose]);
+        AddScanOptions(page, page.Section("扫描设置"), () => settings.Scan, v => settings.Scan = v, format: false, paper: () => settings.DesktopScan.PaperSize == "A4" ? "A4" : "驱动默认范围",
             sourceChanged: () =>
             {
-                var last = scanRecords.LastOrDefault(); settings.ScanDismissedResultId = last?.Id ?? "";
+                var last = scanRecords.LastOrDefault(r => r.Origin == "local"); settings.ScanDismissedResultId = last?.Id ?? "";
                 if (last != null && notice.Text == last.Message) SetNotice("");
             });
         var save = page.Section("保存"); var type = Ui.Combo(["PDF", "JPEG"], settings.Scan.Format == "jpeg" ? 1 : 0);
@@ -79,7 +89,7 @@ internal sealed partial class MainForm
         var start = ActionButton("开始扫描", async () =>
         {
             if (scans.Busy) return;
-            await scans.StartAsync("local-" + Guid.NewGuid().ToString("N"), "local", settings.Scan, settings.OutputFolder, ValidateScanner);
+            await scans.StartAsync("local-" + Guid.NewGuid().ToString("N"), "local", settings.DesktopScan, settings.OutputFolder, ValidateDesktopScanner);
         }, true);
         var cancel = Ui.Button("取消扫描"); cancel.Click += (_, _) => { scans.Cancel(); SetNotice("正在取消，已收到的页面会继续保存。"); };
         page.Footer(cancel, start);
@@ -89,20 +99,21 @@ internal sealed partial class MainForm
             resultName.AccessibleDescription = result?.Message; bool hasFile = result?.Files.Any(File.Exists) == true; open.Enabled = hasFile; show.Enabled = hasFile || result?.Files.Count > 1; show.Text = result?.Files.Count > 1 ? "查看文件…" : "预览";
             resultCard.PerformLayout();
             open.Text = result?.FailureCode == ScanFailureCode.OutputSaveFailed ? "打开保留文件的位置" : "打开位置";
-            var last = scanRecords.LastOrDefault();
+            var last = scanRecords.LastOrDefault(r => r.Origin == "local");
             bool relevant = last != null && last.Id != settings.ScanDismissedResultId && last.Parameters.Source == settings.Scan.Source;
             bool canConfigure = !scans.Busy && panelOpening == null && !panelStopping && !remote.IsStarting && !printingNow;
-            bindScanner.Visible = !ScannerBound || relevant && last!.FailureCode == ScanFailureCode.ScannerBinding;
-            bindScanner.Enabled = canConfigure;
+            scannerName.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
+            hints.SetToolTip(scannerName, settings.SelectedDesktopScannerId);
+            chooseScanner.Enabled = canConfigure;
             changeFolder.Visible = activeRecord == null && relevant && last!.FailureCode is ScanFailureCode.OutputUnavailable or ScanFailureCode.OutputSaveFailed;
             changeFolder.Text = last?.FailureCode == ScanFailureCode.OutputSaveFailed ? "更改后续保存位置…" : "更改保存位置…";
             changeFolder.Enabled = canConfigure;
-            diagnose.Visible = activeRecord == null && relevant && last!.Status is "failed" or "partial" or "interrupted" && !bindScanner.Visible && !changeFolder.Visible;
-            start.Visible = !scans.Busy; cancel.Visible = scans.Busy; start.Enabled = ScannerBound && panelOpening == null; type.Enabled = !scans.Busy;
+            diagnose.Visible = activeRecord == null && relevant && last!.Status is "failed" or "partial" or "interrupted" && !changeFolder.Visible && last.FailureCode != ScanFailureCode.ScannerBinding;
+            start.Visible = !scans.Busy; cancel.Visible = scans.Busy; start.Enabled = DesktopScannerSelected && panelOpening == null; type.Enabled = !scans.Busy;
             if (activeRecord != null) status.Set(activeRecord.Message, active: true);
-            else if (!ScannerBound) status.Set("请先在设置中绑定扫描仪", warning: true);
+            else if (!DesktopScannerSelected) status.Set("请选择 Windows WIA 扫描仪", warning: true);
             else if (relevant) status.Set(last!.Message, warning: last.Status is "failed" or "partial" or "interrupted");
-            else status.Set("已选择" + WiaSourceSelection.Name(settings.Scan.Source) + " · 扫描仪已绑定");
+            else status.Set("已选择" + WiaSourceSelection.Name(settings.Scan.Source) + " · 扫描仪已选择");
             hints.SetToolTip(status, relevant ? last!.Message : null);
         }); return page;
     }
@@ -181,7 +192,7 @@ internal sealed partial class MainForm
             if (scans.Busy) throw new UserOperationException("请等待当前扫描完成。");
             PanelProtocol.Registration(name?.Trim() ?? settings.PanelName, "192.0.2.1");
             if (name != null) { settings.PanelName = name.Trim(); Save(); }
-            if (!ScannerBound) throw new UserOperationException("请先在设置中绑定扫描仪。");
+            if (!settings.BrotherScannerBound) throw new UserOperationException("请先在设置的 Brother 扫描连接中绑定 DCP-7180DN 扫描仪。");
             if (!FirewallRules.AllowsPanel(settings.PrinterIp)) { panelNeedsPermission = true; return; }
             panelNeedsPermission = false; panelError = null; var source = panelOpening = new(); var completion = panelOperationDone = new(TaskCreationOptions.RunContinuationsAsynchronously); RefreshViews();
             try
@@ -479,15 +490,17 @@ internal sealed partial class MainForm
 
     UtilityPage SettingsPage()
     {
-        var page = new UtilityPage("设置"); Help(page, "关于", AppName + "\n版本 " + Application.ProductVersion.Split('+')[0] + "\nWindows 10/11 x64\nBrother DCP-7180DN");
+        var page = new UtilityPage("设置"); Help(page, "关于", AppName + "\n版本 " + Application.ProductVersion.Split('+')[0] + "\nWindows 10/11 x64");
         var print = page.Section("打印"); var queue = Ui.Field("");
         var chooseQueue = ActionButton("选择…", ChooseQueue, quiet: true);
         print.AddRow(new FormRow("Windows 打印队列", queue, chooseQueue));
-        var connection = page.Section("Brother 扫描连接"); var ip = Ui.Input(settings.PrinterIp);
-        connection.AddRow(new FormRow("打印机地址", ip, ActionButton("检测连接", () => ApplyAddress(ip), quiet: true))); connection.AddRow(new FormRow("型号", Ui.Field("Brother DCP-7180DN")));
-        var devices = page.Section("扫描"); var scanner = Ui.Field("");
-        devices.AddRow(new FormRow("扫描仪", scanner, ActionButton("更改…", ChooseScanner, quiet: true)));
+        var devices = page.Section("电脑扫描"); var scanner = Ui.Field("");
+        devices.AddRow(new FormRow("WIA 扫描仪", scanner, ActionButton("选择…", () => ChooseScanner(requireDcp7180Dn: false), quiet: true)));
         devices.AddRow(SaveFolderRow(page));
+        var connection = page.Section("Brother 扫描连接"); var ip = Ui.Input(settings.PrinterIp);
+        var brotherScanner = Ui.Field("");
+        connection.AddRow(new FormRow("打印机地址", ip, ActionButton("检测连接", () => ApplyAddress(ip), quiet: true)));
+        connection.AddRow(new FormRow("DCP-7180DN", brotherScanner, ActionButton("绑定…", () => ChooseScanner(requireDcp7180Dn: true), quiet: true)));
         var background = page.Section("后台"); var login = new ToggleSwitch("登录时启动"); var awake = new ToggleSwitch("接收时保持唤醒");
         background.AddRow(new FormRow("登录时启动", login)); background.AddRow(new FormRow("接收时保持唤醒", awake));
         login.Click += async (_, _) => await Run(() => { Program.LoginStartup(!settings.StartAtLogin); settings.StartAtLogin = !settings.StartAtLogin; Save(); return Task.CompletedTask; }, login);
@@ -499,7 +512,17 @@ internal sealed partial class MainForm
         extra.AddRow(new FormRow("诊断与数据", Ui.Label(""), ActionButton("打开目录", () => { Processes.Open(directory); return Task.CompletedTask; }, quiet: true)));
         extra.AddRow(new FormRow("崩溃日志", Ui.Label(""), ActionButton("打开日志", () => { Directory.CreateDirectory(CrashHandling.LogDirectory); Processes.Open(CrashHandling.LogDirectory); return Task.CompletedTask; }, quiet: true)));
         extra.AddRow(new FormRow("使用帮助", Ui.Label(""), ActionButton("查看说明", () => { Processes.Open(Processes.Component("使用说明.txt")); return Task.CompletedTask; }, quiet: true)));
-        page.Updates.Add(() => { scanner.Text = ScannerBound ? settings.ScannerName : "未绑定"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; chooseQueue.Enabled = !printingNow; hints.SetToolTip(scanner, settings.ScannerId); login.Checked = settings.StartAtLogin; awake.Checked = settings.KeepAwake; }); return page;
+        page.Updates.Add(() =>
+        {
+            scanner.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
+            brotherScanner.Text = settings.BrotherScannerBound ? settings.ScannerName : "未绑定";
+            queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择";
+            chooseQueue.Enabled = !printingNow;
+            hints.SetToolTip(scanner, settings.SelectedDesktopScannerId);
+            hints.SetToolTip(brotherScanner, settings.ScannerId);
+            login.Checked = settings.StartAtLogin; awake.Checked = settings.KeepAwake;
+        });
+        return page;
     }
     async Task ApplyAddress(InputField input)
     {
@@ -510,55 +533,118 @@ internal sealed partial class MainForm
         var status = await Ipp.StatusAsync(next); EnsureCanConfigure();
         if (next != settings.PrinterIp)
         {
-            if (HasPrinterAddress && MessageBox.Show(this, "更换地址会关闭手机和面板接收，需要重新绑定设备。", "更换打印机地址", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            if (HasPrinterAddress && MessageBox.Show(this, "更换 Brother 地址会关闭手机和面板接收，需要重新绑定 Brother 扫描仪。", "更换打印机地址", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
             await StopPanel(); await remote.StopAsync(); EnsureCanConfigure(); settings.PrinterIp = next; Save();
         }
         input.Text = settings.PrinterIp; printerStatus = status; deviceChecked = true; connectionError = null;
     }
-    async Task ChooseScanner()
+    Task ChooseScanner(bool requireDcp7180Dn)
     {
         EnsureCanConfigure();
-        if (!HasPrinterAddress) throw new UserOperationException("请先在设置中填写并检测打印机地址。");
-        using var dialog = new Form { Text = "选择扫描仪", Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Theme.Px(this, 590), Theme.Px(this, 210)), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Surface };
-        var select = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = "Name" }; var info = Ui.Label("查找当前电脑已安装的 DCP-7180DN 扫描仪", true); info.AutoEllipsis = false;
-        var search = Ui.Button("查找"); var bind = Ui.Button("绑定", true); var detail = Ui.Button("详情", quiet: true); bind.Enabled = false;
-        var driver = Ui.Button("安装官方驱动…", quiet: true); driver.Click += (_, _) => Processes.Open(Program.DriverUrl);
-        var actions = Ui.Actions(driver, detail, search, bind); dialog.Controls.Add(select); dialog.Controls.Add(info); dialog.Controls.Add(actions);
+        if (requireDcp7180Dn && !HasPrinterAddress) throw new UserOperationException("请先填写并检测 Brother 打印机地址。");
+
+        using var dialog = new Form
+        {
+            Text = requireDcp7180Dn ? "绑定 DCP-7180DN 扫描仪" : "选择扫描仪",
+            Font = Font, AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(Theme.Px(this, 590), Theme.Px(this, 210)),
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Surface
+        };
+        var select = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = nameof(ScannerInfo.Name), AccessibleName = "WIA 扫描仪" };
+        var info = Ui.Label(requireDcp7180Dn ? "查找当前电脑已安装的 DCP-7180DN 扫描仪" : "查找 Windows 已识别的 WIA 扫描仪", true);
+        info.AutoEllipsis = false;
+        var search = Ui.Button("查找");
+        var bind = Ui.Button(requireDcp7180Dn ? "绑定" : "使用此扫描仪", true);
+        var detail = Ui.Button("详情", quiet: true);
+        var driver = Ui.Button(requireDcp7180Dn ? "安装官方驱动…" : "Windows 设备设置", quiet: true);
+        driver.Click += (_, _) => Processes.Open(requireDcp7180Dn ? Program.DriverUrl : "ms-settings:printers");
+        var actions = Ui.Actions(driver, detail, search, bind);
+        dialog.Controls.AddRange([select, info, actions]);
+        dialog.AcceptButton = bind;
+        void UpdateSelection() => bind.Enabled = detail.Enabled = select.Enabled && select.SelectedItem is ScannerInfo;
         void ArrangeDialog()
-        { int pad = Theme.Px(dialog, 22); select.SetBounds(pad, pad, dialog.ClientSize.Width - pad * 2, select.PreferredHeight); info.SetBounds(pad, select.Bottom + Theme.Px(dialog, 16), dialog.ClientSize.Width - pad * 2, Theme.Px(dialog, 62)); var size = actions.GetPreferredSize(Size.Empty); actions.SetBounds(dialog.ClientSize.Width - pad - size.Width, dialog.ClientSize.Height - pad - size.Height, size.Width, size.Height); }
-        dialog.Layout += (_, _) => ArrangeDialog(); dialog.DpiChanged += (_, _) => ArrangeDialog(); dialog.AcceptButton = bind;
-        select.SelectedIndexChanged += (_, _) => bind.Enabled = select.SelectedItem is ScannerInfo;
-        detail.Click += (_, _) => { if (select.SelectedItem is ScannerInfo s) ShowDetails("扫描仪详情", s.Details); };
+        {
+            int pad = Theme.Px(dialog, 22);
+            select.SetBounds(pad, pad, dialog.ClientSize.Width - pad * 2, select.PreferredHeight);
+            info.SetBounds(pad, select.Bottom + Theme.Px(dialog, 16), dialog.ClientSize.Width - pad * 2, Theme.Px(dialog, 62));
+            var size = actions.GetPreferredSize(Size.Empty);
+            actions.SetBounds(dialog.ClientSize.Width - pad - size.Width, dialog.ClientSize.Height - pad - size.Height, size.Width, size.Height);
+        }
+        dialog.Layout += (_, _) => ArrangeDialog();
+        dialog.DpiChanged += (_, _) => ArrangeDialog();
+        select.SelectedIndexChanged += (_, _) => UpdateSelection();
+        UpdateSelection();
+        detail.Click += (_, _) =>
+        {
+            if (select.SelectedItem is ScannerInfo scanner) ShowDetails("扫描仪详情", $"WIA ID：{scanner.Id}\n\n{scanner.Details}");
+        };
         search.Click += async (_, _) =>
         {
-            search.Enabled = false; info.Text = "正在查找…";
-            try { var list = await WiaBackend.DiscoverAsync(directory); if (dialog.IsDisposed) return; select.Items.Clear(); foreach (var s in list) select.Items.Add(s); if (list.Count > 0) select.SelectedIndex = 0; info.Text = list.Count == 0 ? "未发现扫描仪，请先安装 Brother 官方驱动。" : "请选择驱动中已配置为 " + settings.PrinterIp + " 的扫描仪。"; }
+            search.Enabled = select.Enabled = false;
+            select.Items.Clear(); UpdateSelection();
+            info.Text = "正在查找…";
+            try
+            {
+                var list = await WiaBackend.DiscoverAsync(directory);
+                if (dialog.IsDisposed) return;
+                var choices = list.Where(scanner => !requireDcp7180Dn || scanner.IsDcp7180Dn).ToArray();
+                select.Items.AddRange(choices);
+                string previousId = requireDcp7180Dn ? settings.ScannerId : settings.SelectedDesktopScannerId;
+                select.SelectedIndex = Array.FindIndex(choices, scanner => scanner.Id == previousId);
+                info.Text = requireDcp7180Dn
+                    ? choices.Length == 0 ? "未发现 DCP-7180DN 扫描仪，请先安装 Brother 官方驱动。" : $"请选择驱动中指向 {settings.PrinterIp} 的 DCP-7180DN。"
+                    : choices.Length == 0 ? "未发现 WIA 扫描仪。请检查设备连接和 WIA 驱动，再查找。" : "请选择用于电脑扫描的设备。";
+            }
             catch (Exception ex)
             {
                 CrashHandling.Record(ex, "discover-scanner");
-                if (!dialog.IsDisposed) info.Text = ex is ScanFailureException ? ex.Message : "无法查找扫描仪。请检查 Brother 官方驱动，再点击“查找”。";
+                if (!dialog.IsDisposed) info.Text = ex is ScanFailureException ? ex.Message : "无法查找扫描仪。请检查 WIA 驱动，再点击“查找”。";
             }
-            finally { if (!search.IsDisposed) search.Enabled = true; }
+            finally
+            {
+                if (!dialog.IsDisposed) { search.Enabled = select.Enabled = true; UpdateSelection(); }
+            }
         };
         bind.Click += async (_, _) =>
         {
-            if (select.SelectedItem is not ScannerInfo s) return; bind.Enabled = false;
+            if (select.SelectedItem is not ScannerInfo scanner) return;
+            search.Enabled = select.Enabled = false; UpdateSelection();
             try
             {
-                await Ipp.StatusAsync(settings.PrinterIp);
-                if (dialog.IsDisposed) return;
                 EnsureCanConfigure();
-                if (MessageBox.Show(dialog, $"确认“{s.Name}”在 Brother 驱动中指向 {settings.PrinterIp}？\n重新绑定将关闭手机与面板接收。", "绑定扫描仪", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-                await StopPanel(); await remote.StopAsync(); EnsureCanConfigure(); settings.ScannerId = s.Id; settings.ScannerName = s.Name; settings.ScannerBoundIp = settings.PrinterIp; Save(); if (!dialog.IsDisposed) dialog.DialogResult = DialogResult.OK;
+                if (requireDcp7180Dn)
+                {
+                    await Ipp.StatusAsync(settings.PrinterIp);
+                    if (dialog.IsDisposed) return;
+                    EnsureCanConfigure();
+                    if (MessageBox.Show(dialog, $"确认“{scanner.Name}”在 Brother 驱动中指向 {settings.PrinterIp}？\n重新绑定将关闭手机与面板接收。", "绑定扫描仪", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                    await StopPanel(); await remote.StopAsync(); EnsureCanConfigure();
+                    settings.ScannerId = scanner.Id; settings.ScannerName = scanner.Name; settings.ScannerBoundIp = settings.PrinterIp;
+                    Save();
+                }
+                else
+                {
+                    var previous = (settings.DesktopScannerId, settings.DesktopScannerName, settings.ScanDismissedResultId);
+                    settings.DesktopScannerId = scanner.Id;
+                    settings.DesktopScannerName = scanner.Name;
+                    settings.ScanDismissedResultId = scanRecords.LastOrDefault(r => r.Origin == "local")?.Id ?? "";
+                    try { Save(); }
+                    catch { (settings.DesktopScannerId, settings.DesktopScannerName, settings.ScanDismissedResultId) = previous; throw; }
+                }
+                if (!dialog.IsDisposed) dialog.DialogResult = DialogResult.OK;
             }
             catch (Exception ex)
             {
                 CrashHandling.Record(ex, "bind-scanner");
-                if (!dialog.IsDisposed) info.Text = ex is PrinterConnectionException or UserOperationException ? ex.Message : "无法绑定扫描仪。请核对 Brother 驱动和打印机地址。";
+                if (!dialog.IsDisposed) info.Text = ex is PrinterConnectionException or UserOperationException ? ex.Message : "无法保存扫描仪选择。请在电脑上查看诊断后重试。";
             }
-            finally { if (!bind.IsDisposed) bind.Enabled = true; }
+            finally
+            {
+                if (!dialog.IsDisposed) { search.Enabled = select.Enabled = true; UpdateSelection(); }
+            }
         };
-        dialog.ShowDialog(this); await Task.CompletedTask;
+        dialog.ShowDialog(this);
+        return Task.CompletedTask;
     }
     Task ChooseQueue()
     {

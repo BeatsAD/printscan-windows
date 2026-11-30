@@ -55,9 +55,12 @@ internal sealed partial class MainForm : Form
         Text = AppName; AutoScaleMode = AutoScaleMode.None; Font = Theme.Font();
         ClientSize = new Size(920, 588); MinimumSize = new Size(800, 520); StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Surface;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        scans = new(Path.Combine(directory, "scan-job-ledger.json"), new WiaBackend(() => settings, directory), (id, ex) => CrashHandling.Record(ex, "scan:" + id));
-        panel = new(scans, () => settings, ValidateScanner) { ReportFailure = (stage, ex) => CrashHandling.Record(ex, stage) };
-        remote = new(scans, () => settings, ValidateScanner, Path.Combine(directory, "RemoteAccess")); printing = new(directory);
+        scans = new(Path.Combine(directory, "scan-job-ledger.json"),
+            new WiaBackend(() => (settings.ScannerId, true), directory),
+            (id, ex) => CrashHandling.Record(ex, "scan:" + id),
+            desktopBackend: new WiaBackend(() => (settings.SelectedDesktopScannerId, settings.DesktopScannerId == null), directory));
+        panel = new(scans, () => settings, ValidateBrotherScanner) { ReportFailure = (stage, ex) => CrashHandling.Record(ex, stage) };
+        remote = new(scans, () => settings, ValidateBrotherScanner, Path.Combine(directory, "RemoteAccess")); printing = new(directory);
         var documents = new DocumentPreparation(directory); PreparePrintDocument = (path, token) => documents.PrepareAsync(path, token);
         scanRecords = scans.Records;
         sidebar.BackColor = Theme.Sidebar; navigation.Dock = DockStyle.None;
@@ -246,11 +249,17 @@ internal sealed partial class MainForm : Form
         deviceChecked = true; RefreshViews();
     }
     bool HasPrinterAddress => !string.IsNullOrWhiteSpace(settings.PrinterIp);
-    bool ScannerBound => HasPrinterAddress && settings.ScannerId.Length > 0 && settings.ScannerBoundIp == settings.PrinterIp;
+    bool DesktopScannerSelected => !string.IsNullOrWhiteSpace(settings.SelectedDesktopScannerId);
     bool HasPrintQueue => !string.IsNullOrWhiteSpace(settings.PrinterQueue);
-    async Task ValidateScanner()
+    Task ValidateDesktopScanner()
     {
-        if (!ScannerBound) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请在电脑上绑定当前打印机对应的扫描仪。");
+        if (!DesktopScannerSelected) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请先选择 Windows WIA 扫描仪。");
+        WiaBackend.CheckOutputFolder(settings.OutputFolder);
+        return Task.CompletedTask;
+    }
+    async Task ValidateBrotherScanner()
+    {
+        if (!settings.BrotherScannerBound) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请在 Brother 扫描连接中绑定 DCP-7180DN 扫描仪。");
         printerStatus = await Ipp.StatusAsync(settings.PrinterIp); deviceChecked = true;
         WiaBackend.CheckOutputFolder(settings.OutputFolder);
     }

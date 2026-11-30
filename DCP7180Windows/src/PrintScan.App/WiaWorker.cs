@@ -5,8 +5,11 @@ using PrintScan.Core;
 
 namespace PrintScan.App;
 public sealed record ScannerInfo(string Id, string Name, string Details)
-{ public override string ToString() => Name + " · " + Details; }
-public sealed record WorkerRequest(string ScannerId, ScanParameters Parameters, string PagesDirectory);
+{
+    internal bool IsDcp7180Dn => (Name + Details).Contains("DCP-7180DN", StringComparison.OrdinalIgnoreCase);
+    public override string ToString() => Name + " · " + Details;
+}
+public sealed record WorkerRequest(string ScannerId, ScanParameters Parameters, string PagesDirectory, bool RequireDcp7180Dn = true);
 public sealed record WorkerOutcome(string? Error = null, bool Empty = false, ScanFailureCode? FailureCode = null);
 
 // All WIA COM objects live in a dedicated STA process. A blocked vendor driver
@@ -33,7 +36,7 @@ internal static class WiaWorker
             if ((actual & mask) != (value & mask)) throw new ScanFailureException(ScanFailureCode.Driver, "扫描驱动未接受所选设置。请核对扫描来源、颜色和分辨率。", new IOException($"WIA 属性 {id}：期望 {value}，实际 {actual}。"));
             return true;
         }
-        if (required) throw new ScanFailureException(ScanFailureCode.Driver, "扫描驱动缺少所需设置。请检查 Brother 官方驱动。", new IOException($"WIA 属性 {id} 不可用。"));
+        if (required) throw new ScanFailureException(ScanFailureCode.Driver, "扫描驱动缺少所需设置。请检查设备的 WIA 驱动或尝试该设备支持的扫描参数。", new IOException($"WIA 属性 {id} 不可用。"));
         return false;
     }
     static string Description(dynamic info)
@@ -45,6 +48,12 @@ internal static class WiaWorker
         }
         return string.Join(" | ", fields);
     }
+    static ScannerInfo ReadScanner(object entry)
+    {
+        dynamic info = entry;
+        string name = Convert.ToString(Get(info, 7)) ?? "扫描仪";
+        return new ScannerInfo((string)info.DeviceID, name, Description(info));
+    }
     public static int List(string file)
     {
         try
@@ -53,9 +62,8 @@ internal static class WiaWorker
             foreach (dynamic info in manager.DeviceInfos)
             {
                 if ((int)info.Type != 1) continue;
-                string name = Convert.ToString(Get(info, 7)) ?? "扫描仪"; string details = Description(info);
-                if (!(name + details).Contains("DCP-7180DN", StringComparison.OrdinalIgnoreCase)) continue;
-                list.Add(new((string)info.DeviceID, name, details));
+                try { list.Add(ReadScanner((object)info)); }
+                catch (COMException ex) { CrashHandling.Record(ex, "WIA.List.Device"); }
             }
             Json.Save(file, list); return 0;
         }
@@ -63,7 +71,7 @@ internal static class WiaWorker
         {
             CrashHandling.Record(ex, "WIA.List");
             string message = ex is COMException com ? WiaSourceSelection.DescribeError(com.HResult, null)
-                : "无法查找扫描仪。请检查 Brother 官方驱动，或在电脑上查看诊断。";
+                : "无法查找扫描仪。请检查设备的 WIA 驱动，或在电脑上查看诊断。";
             Json.Save(file + ".error", new WorkerOutcome(message)); return 1;
         }
     }
@@ -73,20 +81,26 @@ internal static class WiaWorker
         Directory.CreateDirectory(request.PagesDirectory);
         try
         {
-            request.Parameters.Validate(); dynamic manager = Manager(); dynamic? info = null;
+            request.Parameters.Validate(); dynamic manager = Manager(); object? info = null;
             foreach (dynamic entry in manager.DeviceInfos) if ((string)entry.DeviceID == request.ScannerId && (int)entry.Type == 1) { info = entry; break; }
-            if (info == null || !Description(info).Contains("DCP-7180DN", StringComparison.OrdinalIgnoreCase))
-                throw new ScanFailureException(ScanFailureCode.ScannerBinding, "绑定的 DCP-7180DN 扫描仪不可用，请重新查找并绑定。");
-            dynamic device = info!.Connect();
+            if (info is null || (request.RequireDcp7180Dn && !ReadScanner(info).IsDcp7180Dn))
+                throw new ScanFailureException(ScanFailureCode.ScannerBinding, request.RequireDcp7180Dn
+                    ? "绑定的 DCP-7180DN 扫描仪不可用，请重新查找并绑定。"
+                    : "所选 WIA 扫描仪不可用，请检查设备连接或重新选择。");
+            dynamic device = ((dynamic)info).Connect();
             bool feeder = request.Parameters.Source == "feeder";
-            var selected = WiaSourceSelection.Select<object>((object)device, request.Parameters.Source, Items, Get, Set);
+            var selected = WiaSourceSelection.Select<object>((object)device, request.Parameters.Source, Items, Get, Set, allowFixedFlatbed: !request.RequireDcp7180Dn);
             dynamic item = selected.Item;
             if (feeder && !Set(item, 3096, 1)) Set(device, 3096, 1);
             Set(item, 6146, request.Parameters.Color == "color" ? 1 : 2, true);
             int dpi = request.Parameters.Resolution;
             Set(item, 6147, dpi, true); Set(item, 6148, dpi, true);
-            Set(item, 6149, 0); Set(item, 6150, 0);
-            Set(item, 6151, (int)Math.Round(210.0 / 25.4 * dpi), true); Set(item, 6152, (int)Math.Round(297.0 / 25.4 * dpi), true);
+            if (request.RequireDcp7180Dn || request.Parameters.PaperSize == "A4")
+            {
+                Set(item, 6149, 0); Set(item, 6150, 0);
+                Set(item, 6151, (int)Math.Round(210.0 / 25.4 * dpi), true);
+                Set(item, 6152, (int)Math.Round(297.0 / 25.4 * dpi), true);
+            }
             WiaSourceSelection.Verify<object>(selected, (object)device, Get);
             Json.Save(Path.Combine(request.PagesDirectory, "source-selection.json"), new
             { requestedSource = request.Parameters.Source, selected.Source, selected.Method, selected.Category, selected.RootSelection });
@@ -121,7 +135,7 @@ internal static class WiaWorker
     }
 }
 
-internal sealed class WiaBackend(Func<Settings> settings, string dataDirectory) : IScanBackend
+internal sealed class WiaBackend(Func<(string Id, bool RequireDcp7180Dn)> scannerTarget, string dataDirectory) : IScanBackend
 {
     internal static void CheckOutputFolder(string folder)
     {
@@ -141,7 +155,9 @@ internal sealed class WiaBackend(Func<Settings> settings, string dataDirectory) 
     public async Task<ScanResult> ScanAsync(string id, ScanParameters options, string outputFolder, Action<int> pageReceived, CancellationToken token)
     {
         var folder = Path.Combine(dataDirectory, "ScanPages", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
-        var request = Path.Combine(folder, "request.json"); Json.Save(request, new WorkerRequest(settings().ScannerId, options, folder));
+        var target = scannerTarget();
+        var request = Path.Combine(folder, "request.json");
+        Json.Save(request, new WorkerRequest(target.Id, options, folder, target.RequireDcp7180Dn));
         var start = Processes.StartInfo(Environment.ProcessPath!, "--wia-scan", request);
         string? error = null; bool cancelled = false; ScanFailureCode? failureCode = null;
         using (var process = System.Diagnostics.Process.Start(start) ?? throw new IOException("无法启动扫描组件。"))
@@ -169,7 +185,7 @@ internal sealed class WiaBackend(Func<Settings> settings, string dataDirectory) 
                 if (!cancelled)
                 {
                     CrashHandling.Record(ex, "scan-wait:" + id);
-                    error = ex is TimeoutException ? "连续 3 分钟没有收到页面。请检查扫描仪网络和面板，核对已扫页面。"
+                    error = ex is TimeoutException ? "连续 3 分钟没有收到页面。请检查扫描仪连接和面板，核对已扫页面。"
                         : "扫描传输中断。请在电脑上查看诊断并核对已收页面。";
                 }
                 if (!process.HasExited) process.Kill(true);
@@ -231,7 +247,7 @@ internal sealed class WiaBackend(Func<Settings> settings, string dataDirectory) 
         var output = Path.Combine(dataDirectory, "scanner-list-" + Guid.NewGuid().ToString("N") + ".json");
         var result = await Processes.RunAsync(Processes.StartInfo(Environment.ProcessPath!, "--wia-list", output), TimeSpan.FromSeconds(30));
         if (result.Exit != 0) throw new ScanFailureException(ScanFailureCode.Driver,
-            (File.Exists(output + ".error") ? Json.Read<WorkerOutcome>(output + ".error").Error : null) ?? "无法读取扫描仪。请检查 Brother 官方驱动，再点击“查找”。");
+            (File.Exists(output + ".error") ? Json.Read<WorkerOutcome>(output + ".error").Error : null) ?? "无法读取扫描仪。请检查设备的 WIA 驱动，再点击“查找”。");
         return Json.Read<List<ScannerInfo>>(output);
     }
 }

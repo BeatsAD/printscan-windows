@@ -28,8 +28,8 @@ internal static partial class Program
         void Capture(string name) { using var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height); form.DrawToBitmap(bitmap, form.ClientRectangle); bitmap.Save(Path.Combine(output, name), ImageFormat.Png); }
         try
         {
-            settings.ScannerId = settings.ScannerBoundIp = settings.ScannerName = "";
-            var scan = Page(2); var bind = Descendants(scan).Single(c => c.Text == "绑定扫描仪…");
+            settings.ScannerId = settings.ScannerBoundIp = settings.ScannerName = settings.PrinterIp = "";
+            var scan = Page(2); var bind = Descendants(scan).Single(c => c.Text == "选择扫描仪…");
             Assert(bind.Visible && bind.Enabled, "unbound scan page has no direct binding action");
             Capture("01-bind-scanner.png");
             Exception? dialogError = null; bool opened = false;
@@ -42,8 +42,8 @@ internal static partial class Program
                     timer.Stop(); opened = true;
                     try
                     {
-                        Assert(Descendants(dialog).Any(c => c.Text == "安装官方驱动…" && c.Visible), "scanner chooser has no official driver entry");
-                        Assert(!Descendants(dialog).Single(c => c.Text == "绑定").Enabled, "chooser must not auto-bind an unknown scanner");
+                        Assert(Descendants(dialog).Any(c => c.Text == "Windows 设备设置" && c.Visible), "generic scanner chooser has no Windows device settings action");
+                        Assert(!Descendants(dialog).Single(c => c.Text == "使用此扫描仪").Enabled, "chooser must not auto-bind an unknown scanner");
                     }
                     catch (Exception ex) { dialogError = ex; }
                     finally { dialog.DialogResult = DialogResult.Cancel; }
@@ -55,10 +55,10 @@ internal static partial class Program
             }
             Assert(opened, "binding action did not open the existing chooser");
             if (dialogError != null) throw dialogError;
-            Assert(settings.ScannerId.Length == 0, "merely opening the chooser bound a scanner");
-            Console.WriteLine("PASS unbound scan entry opens existing chooser with driver action and no automatic binding");
+            Assert(settings.ScannerId.Length == 0 && settings.DesktopScannerId == null, "merely opening the chooser bound a scanner");
+            Console.WriteLine("PASS unbound desktop scan entry opens the Windows WIA chooser without an IP or automatic binding");
 
-            settings.ScannerId = "fixture"; settings.ScannerBoundIp = settings.PrinterIp;
+            settings.DesktopScannerId = "generic-usb"; settings.DesktopScannerName = "USB WIA Test";
             var files = Enumerable.Range(1, 3).Select(i => Path.Combine(output, $"page_{i:D3}.jpg")).ToList();
             File.WriteAllText(files[0], "fixture"); File.WriteAllText(files[2], "fixture");
             Set(form, "scanRecords", new List<ScanRecord> { new() { Id = "three-jpeg", Pages = 3, Status = "succeeded", Files = files, Parameters = new ScanParameters(Format: "jpeg") } }); Set(form, "recordsRevision", 1L);
@@ -76,7 +76,7 @@ internal static partial class Program
             }
             scan = Page(2); CheckMenu(scan);
             Assert(Descendants(scan).OfType<Label>().Any(c => c.Text.Contains("3 个文件")), "multi-file result has no file count");
-            Assert(!bind.Visible, "binding action remains visible after scanner is bound");
+            Assert(bind.Visible && bind.Enabled, "scanner selection is unavailable after choosing a scanner");
             Capture("02-jpeg-results.png");
             var history = Page(5); CheckMenu(history); Capture("03-jpeg-history.png");
             Set(form, "scanRecords", new List<ScanRecord> { new() { Id = "one-pdf", Pages = 3, Status = "succeeded", Files = [files[0]], Parameters = new ScanParameters() } }); Set(form, "recordsRevision", 2L);

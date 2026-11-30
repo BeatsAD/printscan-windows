@@ -22,8 +22,8 @@ public sealed record ScanParameters(string Source = "flatbed", string Color = "c
 {
     public void Validate()
     {
-        if (Source is not ("flatbed" or "feeder") || Color is not ("color" or "gray") || Resolution is not (150 or 300 or 600) || Format is not ("pdf" or "jpeg") || PaperSize != "A4")
-            throw new ArgumentException("扫描参数无效。支持 A4、150/300/600 dpi、彩色/灰度、PDF/JPEG。");
+        if (Source is not ("flatbed" or "feeder") || Color is not ("color" or "gray") || Resolution is not (150 or 300 or 600) || Format is not ("pdf" or "jpeg") || PaperSize is not ("A4" or "device"))
+            throw new ArgumentException("扫描参数无效。请选择可用纸张、150/300/600 dpi、彩色或灰度，以及 PDF 或 JPEG。");
     }
 }
 
@@ -33,6 +33,17 @@ public sealed class Settings : IJsonOnDeserialized
     public string ScannerId { get; set; } = "";
     public string ScannerName { get; set; } = "";
     public string ScannerBoundIp { get; set; } = "";
+    public string? DesktopScannerId { get; set; }
+    public string DesktopScannerName { get; set; } = "";
+    [JsonIgnore]
+    public bool BrotherScannerBound => !string.IsNullOrWhiteSpace(PrinterIp) && !string.IsNullOrWhiteSpace(ScannerId) && ScannerBoundIp == PrinterIp;
+    // Older installs already selected a Brother scanner for the desktop.
+    [JsonIgnore]
+    public string SelectedDesktopScannerId => DesktopScannerId ?? (BrotherScannerBound ? ScannerId : "");
+    [JsonIgnore]
+    public string SelectedDesktopScannerName => DesktopScannerId == null && BrotherScannerBound ? ScannerName : DesktopScannerName;
+    [JsonIgnore]
+    public ScanParameters DesktopScan => Scan with { PaperSize = DesktopScannerId == null ? "A4" : "device" };
     public string PrinterQueue { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QueueBoundIp { get; set; }
@@ -100,6 +111,7 @@ public sealed class ScanCoordinator
     readonly object gate = new();
     readonly string ledger;
     readonly IScanBackend backend;
+    readonly IScanBackend? desktopBackend;
     readonly Action<string, Exception>? reportFailure;
     readonly List<ScanRecord> records;
     CancellationTokenSource? active;
@@ -108,9 +120,9 @@ public sealed class ScanCoordinator
     public bool Busy { get { lock (gate) return active != null; } }
     public ScanRecord? ActiveRecord { get { lock (gate) return records.FirstOrDefault(x => x.Id == activeId)?.Copy(); } }
     public List<ScanRecord> Records { get { lock (gate) return records.Select(x => x.Copy()).ToList(); } }
-    public ScanCoordinator(string ledger, IScanBackend backend, Action<string, Exception>? reportFailure = null)
+    public ScanCoordinator(string ledger, IScanBackend backend, Action<string, Exception>? reportFailure = null, IScanBackend? desktopBackend = null)
     {
-        this.ledger = ledger; this.backend = backend; this.reportFailure = reportFailure;
+        this.ledger = ledger; this.backend = backend; this.reportFailure = reportFailure; this.desktopBackend = desktopBackend;
         records = File.Exists(ledger) ? Json.Read<List<ScanRecord>>(ledger) : [];
         foreach (var record in records.Where(x => !x.Terminal))
         { record.Status = "interrupted"; record.Message = "程序中断。请核对扫描文件和原稿，程序不会自动重新扫描。"; record.Sequence++; }
@@ -159,10 +171,11 @@ public sealed class ScanCoordinator
         Changed?.Invoke();
         try
         {
-            Update(record, "preparing", "正在检查打印机与扫描驱动…");
+            Update(record, "preparing", "正在检查扫描仪与保存位置…");
             await validate(); cancellation.Token.ThrowIfCancellationRequested();
             Update(record, "scanning", "正在扫描，请勿移动原稿…");
-            var result = await backend.ScanAsync(id, options, folder, count => Update(record, "scanning", $"已收到 {count} 页，正在扫描…", count), cancellation.Token);
+            var selectedBackend = origin == "local" ? desktopBackend ?? backend : backend;
+            var result = await selectedBackend.ScanAsync(id, options, folder, count => Update(record, "scanning", $"已收到 {count} 页，正在扫描…", count), cancellation.Token);
             lock (gate) record.Files = result.Files;
             var status = result.Error != null || result.Cancelled ? (result.Files.Count > 0 ? "partial" : result.Cancelled ? "cancelled" : "failed") : "succeeded";
             if (status == "succeeded" && (result.Files.Count == 0 || result.Pages < 1)) { status = "failed"; result = result with { Error = "未收到扫描页面。" }; }

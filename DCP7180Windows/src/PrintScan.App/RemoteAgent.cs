@@ -312,8 +312,8 @@ internal sealed partial class RemoteAgent
     }
     async Task SyncState(CancellationToken token)
     {
-        var s = settings(); bool bound = s.ScannerId.Length > 0 && s.ScannerBoundIp == s.PrinterIp;
-        await Request("/control/state", new { ready = bound && !coordinator.Busy, busy = coordinator.Busy, message = bound ? (coordinator.Busy ? "扫描仪正在处理任务" : "电脑已待命，开始前将核验打印机") : "请在电脑绑定扫描仪", name = Environment.MachineName }, token);
+        var s = settings(); bool bound = s.BrotherScannerBound;
+        await Request("/control/state", new { ready = bound && !coordinator.Busy, busy = coordinator.Busy, message = bound ? (coordinator.Busy ? "扫描仪正在处理任务" : "电脑已待命，开始前将核验打印机") : "请在电脑的 Brother 扫描连接中绑定扫描仪", name = Environment.MachineName }, token);
         foreach (var record in coordinator.Records.Where(r => r.Origin == "phone"))
         {
             if (record.Sequence <= reported.GetValueOrDefault(record.Id)) continue;
