@@ -1,8 +1,28 @@
 # 打印与扫描 · PrintScan for Windows
 
+简体中文 · [English](README.en.md)
+
+![PrintScan for Windows，展示电脑 WIA 扫描和手机扫描界面](docs/images/cover.png)
+
 在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。电脑扫描和手机扫码远程扫描可共用 Windows 识别的 WIA 扫描仪。Brother DCP-7180DN 还支持机身面板扫描。
 
-桌面截图来自 Windows 构建在 Wine 中的预览，使用示例设备和文件。
+## 安装与使用
+
+GitHub 目前提供源码。请先按[构建步骤](#从源码构建)生成 Windows x64 安装程序或便携 ZIP。运行安装程序后从开始菜单启动，也可以解压整个便携 ZIP 后运行 `PrintScan.exe`。两种构建产物均自带 .NET 运行时。
+
+首次启动后，按下方步骤选择系统打印队列或 WIA 扫描仪。需要手机远程扫描时，先在电脑端完成 Tailscale 登录和配对。详细操作、保存位置和覆盖安装步骤见[使用说明](DCP7180Windows/assets/使用说明.txt)。
+
+## 兼容性
+
+| 功能 | 系统或设备要求 |
+| --- | --- |
+| Windows 应用 | 构建目标为 Windows x64。建议使用 Windows 11 x64。安装程序的最低门槛是 Windows 10 1809（内部版本 17763）。 |
+| 批量打印 | Windows 已安装并能使用的 USB、网络或共享打印队列。纸张使用队列默认值，双面取决于设备和驱动。 |
+| 电脑扫描 | Windows 通过 WIA 驱动识别的扫描仪。扫描来源、色彩和分辨率取决于驱动报告的能力。 |
+| 手机扫码远程扫描 | 电脑先选定 WIA 扫描仪，并保持联网和应用运行。电脑端配置 Tailscale Funnel，手机用相机扫码，经电脑批准后在浏览器操作。 |
+| Brother 机身面板扫描 | Brother DCP-7180DN 是首个适配型号。机身按键通过局域网和该型号的独立绑定使用。 |
+
+Windows 版本和设备组合的兼容性以实际验证结果为准。桌面截图来自 Windows 构建在 Wine 中的预览，使用示例设备和文件。 [Tailscale Funnel 文档](https://tailscale.com/docs/features/tailscale-funnel)
 
 ## 批量打印
 
@@ -24,7 +44,7 @@
 
 ## 手机扫码远程扫描
 
-先在电脑「扫描」页选择 WIA 扫描仪，再开启「手机扫描」。手机扫码经电脑批准后，可使用该扫描仪发起任务。手机可设置设备支持的来源、颜色、分辨率和格式，扫描区域与电脑使用的设备设置一致。切换电脑上的扫描仪后，已配对的手机可继续使用同一入口。
+先在电脑「扫描」页选择 WIA 扫描仪，再开启「手机扫描」并按提示登录 Tailscale、启用固定网址。把原稿放入扫描仪后，用手机相机扫描电脑展示的二维码。电脑批准配对后，手机可在浏览器中发起扫描并预览或下载结果。手机可设置设备支持的来源、颜色、分辨率和格式，扫描区域与电脑使用的设备设置一致。切换电脑上的扫描仪后，已配对的手机可继续使用同一入口。
 
 ![Windows 手机扫描页，显示配对二维码和已配对手机列表](docs/images/windows-phone-pairing.png)
 
@@ -80,6 +100,10 @@ dotnet run --project DCP7180Windows/tests/PrintScan.ScanSource.Tests -- DCP7180W
 - `DCP7180Windows/` 保存 Windows 桌面应用、安装器、Go 桥接服务、构建脚本和测试。
 - `shared/phone-web/` 保存手机网页源码。修改后运行同步脚本更新 Go 嵌入目录。
 - 依赖版本、来源及哈希见 [Windows 组件清单](DCP7180Windows/assets/dependency-lock.json) 和 [网页组件清单](shared/phone-web/dependency-lock.json)。随安装包或便携包再分发时，保留第三方声明与许可，并按相应许可提供完整对应源码。
+
+## 安全
+
+发现安全漏洞时，请通过[安全政策](SECURITY.md)中的私密渠道报告。
 
 ## 许可证
 
