@@ -8,7 +8,7 @@ Batch-print PDFs and images using an installed Windows print queue. Scan from yo
 
 ## Install and get started
 
-The GitHub repository currently provides source code. Follow the [build instructions](#build-from-source) to create a Windows x64 installer or portable ZIP. Run the installer and launch PrintScan from the Start menu, or extract the entire portable ZIP and run `PrintScan.exe`. Both packages include the .NET runtime.
+Download the Windows x64 installer from [GitHub Releases](https://github.com/BeatsAD/printscan-windows/releases/latest). Run it and launch PrintScan from the Start menu. You can also follow the [build instructions](#build-from-source) to create an installer or portable ZIP. For the portable build, extract the entire ZIP and run `PrintScan.exe`. Both packages include the .NET runtime.
 
 Set up a Windows print queue for printing or a WIA driver for scanning. For phone scanning, sign in to Tailscale on the PC and approve the phone's pairing request. The [bundled user guide](DCP7180Windows/assets/使用说明.txt) covers installation, upgrades and data locations in Chinese.
 

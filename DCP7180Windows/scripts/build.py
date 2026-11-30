@@ -76,6 +76,7 @@ def build_in_workspace(payload_from, application_version, workspace, process_opt
             shutil.copyfile(path, destination)
         else:
             assert destination.is_file() and hashlib.sha256(destination.read_bytes()).digest() == hashlib.sha256(path.read_bytes()).digest(), 'Verifier runtime mismatch: ' + path.name
+    shutil.copyfile(ROOT.parent / 'LICENSE', publish / 'Components/PrintScan-LICENSE.txt')
     shutil.copyfile(assets / 'NSIS-LICENSE.txt', publish / 'Components/NSIS-LICENSE.txt')
     shutil.copyfile(assets / '使用说明.txt', publish / 'Components/使用说明.txt')
     hashes = {str(p.relative_to(publish)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(publish.rglob('*')) if p.is_file() and p.relative_to(publish).as_posix() != 'manifest-sha256.json'}

@@ -92,6 +92,7 @@ def verify(build_path, evidence, sevenzip):
             assert {x['name'] for x in config['includedFrameworks']} == {'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App'}
         assert len([n for n in manifest if n.startswith('Components/Icons/') and n.endswith('.png')]) == 64
         assert all('Components/' + name in manifest for name in ['ScanBridge.exe', 'SumatraPDF.exe', 'NSIS-LICENSE.txt', 'FluentSystemIcons-LICENSE.txt'])
+        assert archive.read('Components/PrintScan-LICENSE.txt') == (ROOT.parent / 'LICENSE').read_bytes()
     checks.append(f'PASS portable manifest: {len(manifest)} files; one complete app-local .NET/Desktop runtime')
     published = Path(build['publishDirectory'])
     assert pe_info(published / 'PrintScan.exe')['machine'] == 0x8664

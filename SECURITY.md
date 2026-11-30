@@ -2,7 +2,7 @@
 
 ## 受支持的版本
 
-安全修复以仓库 `main` 分支上的当前源码为准。构建自旧提交的版本请更新到当前源码后验证。
+安全修复以[最新发布版](https://github.com/BeatsAD/printscan-windows/releases/latest)和 `main` 分支上的当前源码为准。使用旧版本时，请先更新并核实是否受影响。
 
 ## 私密报告
 
@@ -12,7 +12,7 @@
 
 ## Supported versions
 
-Security fixes target the current source on the `main` branch. If you use a build from an earlier commit, update to the current source and check whether it is affected.
+Security fixes target the [latest release](https://github.com/BeatsAD/printscan-windows/releases/latest) and the current source on the `main` branch. If you use an older version, update and check whether it is affected.
 
 ## Private reporting
 

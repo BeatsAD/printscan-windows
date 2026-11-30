@@ -8,7 +8,7 @@
 
 ## 安装与使用
 
-GitHub 目前提供源码。请先按[构建步骤](#从源码构建)生成 Windows x64 安装程序或便携 ZIP。运行安装程序后从开始菜单启动，也可以解压整个便携 ZIP 后运行 `PrintScan.exe`。两种构建产物均自带 .NET 运行时。
+从 [GitHub Releases](https://github.com/BeatsAD/printscan-windows/releases/latest) 下载 Windows x64 安装程序，运行后可从开始菜单启动。也可按[构建步骤](#从源码构建)生成安装程序或便携 ZIP。使用便携版时请解压整个 ZIP，再运行 `PrintScan.exe`。两种构建产物均自带 .NET 运行时。
 
 首次启动后，按下方步骤选择系统打印队列或 WIA 扫描仪。需要手机远程扫描时，先在电脑端完成 Tailscale 登录和配对。详细操作、保存位置和覆盖安装步骤见[使用说明](DCP7180Windows/assets/使用说明.txt)。
 
