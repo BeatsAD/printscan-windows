@@ -43,7 +43,11 @@ public sealed class Settings : IJsonOnDeserialized
     [JsonIgnore]
     public string SelectedDesktopScannerName => DesktopScannerId == null && BrotherScannerBound ? ScannerName : DesktopScannerName;
     [JsonIgnore]
-    public ScanParameters DesktopScan => Scan with { PaperSize = DesktopScannerId == null ? "A4" : "device" };
+    public bool HasDesktopScanner => !string.IsNullOrWhiteSpace(SelectedDesktopScannerId);
+    [JsonIgnore]
+    public ScanParameters DesktopScan => ForDesktopScanner(Scan);
+    public ScanParameters ForDesktopScanner(ScanParameters parameters) =>
+        parameters with { PaperSize = DesktopScannerId == null ? "A4" : "device" };
     public string PrinterQueue { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QueueBoundIp { get; set; }
@@ -174,7 +178,7 @@ public sealed class ScanCoordinator
             Update(record, "preparing", "正在检查扫描仪与保存位置…");
             await validate(); cancellation.Token.ThrowIfCancellationRequested();
             Update(record, "scanning", "正在扫描，请勿移动原稿…");
-            var selectedBackend = origin == "local" ? desktopBackend ?? backend : backend;
+            var selectedBackend = origin is "local" or "phone" ? desktopBackend ?? backend : backend;
             var result = await selectedBackend.ScanAsync(id, options, folder, count => Update(record, "scanning", $"已收到 {count} 页，正在扫描…", count), cancellation.Token);
             lock (gate) record.Files = result.Files;
             var status = result.Error != null || result.Cancelled ? (result.Files.Count > 0 ? "partial" : result.Cancelled ? "cancelled" : "failed") : "succeeded";

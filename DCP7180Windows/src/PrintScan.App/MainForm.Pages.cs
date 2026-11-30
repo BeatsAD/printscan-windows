@@ -54,7 +54,7 @@ internal sealed partial class MainForm
         page.Footer(ActionButton("扫描文稿", () => { navigation.SelectedIndex = 2; return Task.CompletedTask; }), ActionButton("打印文件…", () => { navigation.SelectedIndex = 1; return ChoosePrintFile(); }, true));
         page.Updates.Add(() =>
         {
-            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; scanner.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
+            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; scanner.Text = settings.HasDesktopScanner ? settings.SelectedDesktopScannerName : "未选择";
             identity.Set(!deviceChecked ? "正在检查…" : printerStatus?.State ?? connectionError ?? "未连接", warning: deviceChecked && printerStatus == null, active: !deviceChecked);
             hints.SetToolTip(identity, connectionError); toner.Amount = printerStatus?.Toner; jobs.Text = printerStatus == null ? "—" : printerStatus.QueuedJobs + " 个";
         }); return page;
@@ -102,16 +102,16 @@ internal sealed partial class MainForm
             var last = scanRecords.LastOrDefault(r => r.Origin == "local");
             bool relevant = last != null && last.Id != settings.ScanDismissedResultId && last.Parameters.Source == settings.Scan.Source;
             bool canConfigure = !scans.Busy && panelOpening == null && !panelStopping && !remote.IsStarting && !printingNow;
-            scannerName.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
+            scannerName.Text = settings.HasDesktopScanner ? settings.SelectedDesktopScannerName : "未选择";
             hints.SetToolTip(scannerName, settings.SelectedDesktopScannerId);
             chooseScanner.Enabled = canConfigure;
             changeFolder.Visible = activeRecord == null && relevant && last!.FailureCode is ScanFailureCode.OutputUnavailable or ScanFailureCode.OutputSaveFailed;
             changeFolder.Text = last?.FailureCode == ScanFailureCode.OutputSaveFailed ? "更改后续保存位置…" : "更改保存位置…";
             changeFolder.Enabled = canConfigure;
             diagnose.Visible = activeRecord == null && relevant && last!.Status is "failed" or "partial" or "interrupted" && !changeFolder.Visible && last.FailureCode != ScanFailureCode.ScannerBinding;
-            start.Visible = !scans.Busy; cancel.Visible = scans.Busy; start.Enabled = DesktopScannerSelected && panelOpening == null; type.Enabled = !scans.Busy;
+            start.Visible = !scans.Busy; cancel.Visible = scans.Busy; start.Enabled = settings.HasDesktopScanner && panelOpening == null; type.Enabled = !scans.Busy;
             if (activeRecord != null) status.Set(activeRecord.Message, active: true);
-            else if (!DesktopScannerSelected) status.Set("请选择 Windows WIA 扫描仪", warning: true);
+            else if (!settings.HasDesktopScanner) status.Set("请选择 Windows WIA 扫描仪", warning: true);
             else if (relevant) status.Set(last!.Message, warning: last.Status is "failed" or "partial" or "interrupted");
             else status.Set("已选择" + WiaSourceSelection.Name(settings.Scan.Source) + " · 扫描仪已选择");
             hints.SetToolTip(status, relevant ? last!.Message : null);
@@ -231,7 +231,7 @@ internal sealed partial class MainForm
 
     UtilityPage PhonePage()
     {
-        var page = new UtilityPage("手机扫描"); Help(page, "帮助", "电脑联网并运行本程序时，手机可扫码配对。扫码后需要在电脑允许。保留本机连接身份和原网址时，重启后有效绑定继续使用。");
+        var page = new UtilityPage("手机扫描"); Help(page, "帮助", "先在电脑的扫描页选择 WIA 扫描仪。手机扫码并获准配对后，即可用这台扫描仪发起任务。保留本机连接身份和原网址时，重启后有效绑定继续使用。");
         var service = page.Section("网页"); var toggle = new ToggleSwitch("允许手机扫描"); service.AddRow(new FormRow("允许手机扫描", toggle));
         var accountStatus = Ui.Field("");
         var login = ActionButton("登录", SignInTailscale, quiet: true);
@@ -514,7 +514,7 @@ internal sealed partial class MainForm
         extra.AddRow(new FormRow("使用帮助", Ui.Label(""), ActionButton("查看说明", () => { Processes.Open(Processes.Component("使用说明.txt")); return Task.CompletedTask; }, quiet: true)));
         page.Updates.Add(() =>
         {
-            scanner.Text = DesktopScannerSelected ? settings.SelectedDesktopScannerName : "未选择";
+            scanner.Text = settings.HasDesktopScanner ? settings.SelectedDesktopScannerName : "未选择";
             brotherScanner.Text = settings.BrotherScannerBound ? settings.ScannerName : "未绑定";
             queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择";
             chooseQueue.Enabled = !printingNow;
@@ -533,8 +533,8 @@ internal sealed partial class MainForm
         var status = await Ipp.StatusAsync(next); EnsureCanConfigure();
         if (next != settings.PrinterIp)
         {
-            if (HasPrinterAddress && MessageBox.Show(this, "更换 Brother 地址会关闭手机和面板接收，需要重新绑定 Brother 扫描仪。", "更换打印机地址", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-            await StopPanel(); await remote.StopAsync(); EnsureCanConfigure(); settings.PrinterIp = next; Save();
+            if (HasPrinterAddress && MessageBox.Show(this, "更换 Brother 地址会关闭面板接收，需要重新绑定 Brother 扫描仪。", "更换打印机地址", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            await StopPanel(); EnsureCanConfigure(); settings.PrinterIp = next; Save();
         }
         input.Text = settings.PrinterIp; printerStatus = status; deviceChecked = true; connectionError = null;
     }
@@ -617,8 +617,8 @@ internal sealed partial class MainForm
                     await Ipp.StatusAsync(settings.PrinterIp);
                     if (dialog.IsDisposed) return;
                     EnsureCanConfigure();
-                    if (MessageBox.Show(dialog, $"确认“{scanner.Name}”在 Brother 驱动中指向 {settings.PrinterIp}？\n重新绑定将关闭手机与面板接收。", "绑定扫描仪", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-                    await StopPanel(); await remote.StopAsync(); EnsureCanConfigure();
+                    if (MessageBox.Show(dialog, $"确认“{scanner.Name}”在 Brother 驱动中指向 {settings.PrinterIp}？\n重新绑定将关闭面板接收。", "绑定扫描仪", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                    await StopPanel(); EnsureCanConfigure();
                     settings.ScannerId = scanner.Id; settings.ScannerName = scanner.Name; settings.ScannerBoundIp = settings.PrinterIp;
                     Save();
                 }

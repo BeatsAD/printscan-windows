@@ -272,7 +272,11 @@ internal sealed partial class RemoteAgent
                 var next = await Request("/control/next", token: token); if (next.ValueKind == JsonValueKind.Undefined) continue;
                 token.ThrowIfCancellationRequested(); var command = next.Deserialize<Command>(Json.Options)!;
                 if (!Regex.IsMatch(command.Job.Id, "^[a-f0-9]{64}$")) continue;
-                if (command.Kind == "cancel") { coordinator.CancelRemote(command.Job.Id, command.Job.Parameters); await Request("/control/jobs/" + command.Job.Id + "/cancel-ack", new { }, token); }
+                if (command.Kind == "cancel")
+                {
+                    coordinator.CancelRemote(command.Job.Id, settings().ForDesktopScanner(command.Job.Parameters));
+                    await Request("/control/jobs/" + command.Job.Id + "/cancel-ack", new { }, token);
+                }
                 else if (command.Kind == "start")
                 {
                     await Request("/control/jobs/" + command.Job.Id + "/claim", new { }, token);
@@ -286,7 +290,12 @@ internal sealed partial class RemoteAgent
     }
     async Task RunJob(BridgeJob job)
     {
-        try { var s = settings(); await coordinator.StartAsync(job.Id, "phone", job.Parameters, s.OutputFolder, validate); }
+        try
+        {
+            var s = settings();
+            // Already-paired phone pages still send A4. The computer owns the actual scan area.
+            await coordinator.StartAsync(job.Id, "phone", s.ForDesktopScanner(job.Parameters), s.OutputFolder, validate);
+        }
         catch (Exception ex)
         {
             CrashHandling.Record(ex, "phone-scan:" + job.Id);
@@ -312,8 +321,14 @@ internal sealed partial class RemoteAgent
     }
     async Task SyncState(CancellationToken token)
     {
-        var s = settings(); bool bound = s.BrotherScannerBound;
-        await Request("/control/state", new { ready = bound && !coordinator.Busy, busy = coordinator.Busy, message = bound ? (coordinator.Busy ? "扫描仪正在处理任务" : "电脑已待命，开始前将核验打印机") : "请在电脑的 Brother 扫描连接中绑定扫描仪", name = Environment.MachineName }, token);
+        var s = settings();
+        bool busy = coordinator.Busy;
+        bool selected = s.HasDesktopScanner;
+        string scannerName = s.SelectedDesktopScannerName;
+        string message = !selected ? "请在电脑的扫描页选择 WIA 扫描仪"
+            : busy ? "扫描仪正在处理任务"
+            : string.IsNullOrWhiteSpace(scannerName) ? "电脑已待命 · 使用所选扫描仪" : $"电脑已待命 · {scannerName}";
+        await Request("/control/state", new { ready = selected && !busy, busy, message, name = Environment.MachineName }, token);
         foreach (var record in coordinator.Records.Where(r => r.Origin == "phone"))
         {
             if (record.Sequence <= reported.GetValueOrDefault(record.Id)) continue;

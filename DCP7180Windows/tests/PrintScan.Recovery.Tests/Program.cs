@@ -95,13 +95,19 @@ internal static partial class Program
         var backend = new ForbiddenBackend(); var coordinator = new ScanCoordinator(ledger, backend);
         using var handler = new FixtureHandler(); using var client = new HttpClient(handler);
         var type = App.GetType("PrintScan.App.RemoteAgent", true)!;
-        var agent = Activator.CreateInstance(type, Instance, null, [coordinator, (Func<Settings>)(() => new()), (Func<Task>)(() => Task.CompletedTask), folder, client], null)!;
+        var remoteSettings = new Settings();
+        var agent = Activator.CreateInstance(type, Instance, null, [coordinator, (Func<Settings>)(() => remoteSettings), (Func<Task>)(() => Task.CompletedTask), folder, client], null)!;
         Set(agent, "baseUrl", "http://127.0.0.1:1"); Set(agent, "admin", "fixture-token");
         await (Task)Invoke(agent, "SyncState", CancellationToken.None)!;
+        Assert(handler.Ready == false && handler.DeviceMessage.Contains("选择 WIA 扫描仪"), "the phone reported ready without a desktop scanner");
         Assert(handler.LaterResults == 1 && handler.LargeBytes > 32768, "a rejected earlier event blocked the large result");
         Assert(((ICollection)type.GetProperty("Phones")!.GetValue(agent)!).Count == 1, "failed result blocked pairing refresh");
         handler.RejectFirst = false;
+        remoteSettings.DesktopScannerId = "generic-wia-id";
+        remoteSettings.DesktopScannerName = "USB Test Scanner";
         await (Task)Invoke(agent, "SyncState", CancellationToken.None)!;
+        Assert(handler.Ready == true && handler.DeviceMessage.Contains("USB Test Scanner") && !handler.DeviceMessage.Contains("generic-wia-id"),
+            "a desktop scanner without a Brother binding did not make the phone ready");
         Assert(handler.FirstResults == 2 && handler.LaterResults == 1, "failed event was not retried independently or a successful event was replayed");
         Assert(backend.Starts == 0, "state sync touched physical scanner");
         Console.WriteLine("PASS failed result retries independently; 500 JPEG files and paired phones still sync");
@@ -135,9 +141,17 @@ internal static partial class Program
     {
         public bool RejectFirst = true;
         public int FirstResults, LaterResults, LargeBytes;
+        public bool? Ready;
+        public string DeviceMessage = "";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             string path = request.RequestUri!.AbsolutePath;
+            if (path == "/control/state")
+            {
+                using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+                Ready = document.RootElement.GetProperty("ready").GetBoolean();
+                DeviceMessage = document.RootElement.GetProperty("message").GetString()!;
+            }
             if (path == "/control/jobs/rejected-record/events")
             {
                 FirstResults++;

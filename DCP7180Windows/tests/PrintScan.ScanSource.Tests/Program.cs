@@ -37,7 +37,7 @@ Test("通用 WIA 仅在驱动确认单一平板来源时使用旧式平板", () 
     Rejected(() => WiaSourceSelection.Verify(chosen, root, (n, key) => n.Properties.GetValueOrDefault(key)));
     Rejected(() => Select(root, "flatbed", allowFixedFlatbed: true));
 });
-Test("旧 Brother 绑定可继续在电脑扫描，重新选择 WIA 设备只更新电脑入口", () =>
+Test("旧 Brother 绑定可继续在电脑扫描，重新选择 WIA 设备只更新电脑和手机入口", () =>
 {
     string path = Path.Combine(evidence, "scan-binding.json");
     File.WriteAllText(path, """
@@ -47,6 +47,9 @@ Test("旧 Brother 绑定可继续在电脑扫描，重新选择 WIA 设备只更
     var settings = Json.Read<Settings>(path);
     Assert(settings.BrotherScannerBound && settings.SelectedDesktopScannerId == "brother-id" && settings.DesktopScan.PaperSize == "A4",
         "older scan settings lost their desktop target or page size");
+    var phoneRequest = new ScanParameters(Source: "feeder", Color: "gray", Resolution: 600, Format: "jpeg");
+    Assert(settings.HasDesktopScanner && settings.ForDesktopScanner(phoneRequest) == phoneRequest,
+        "legacy phone scan lost its A4 mode");
     settings.DesktopScannerId = "generic-usb"; settings.DesktopScannerName = "USB WIA Test";
     Json.Save(path, settings);
     settings = Json.Read<Settings>(path);
@@ -55,8 +58,10 @@ Test("旧 Brother 绑定可继续在电脑扫描，重新选择 WIA 设备只更
     Assert(settings.BrotherScannerBound && settings.ScannerId == "brother-id" && settings.PanelEnabled && settings.PhoneEnabled,
         "independent desktop choice broke the Brother binding or reception");
     settings.PrinterIp = "192.0.2.21";
-    Assert(!settings.BrotherScannerBound && settings.SelectedDesktopScannerId == "generic-usb",
+    Assert(!settings.BrotherScannerBound && settings.HasDesktopScanner && settings.SelectedDesktopScannerId == "generic-usb",
         "Brother IP changes incorrectly affected independent desktop selection");
+    Assert(settings.ForDesktopScanner(phoneRequest) == phoneRequest with { PaperSize = "device" },
+        "phone scan did not inherit the desktop scan area or changed other requested options");
     settings.DesktopScannerId = null;
     Assert(settings.SelectedDesktopScannerId == "", "invalid legacy IP binding became a desktop target");
 });
@@ -162,7 +167,7 @@ foreach (string origin in new[] { "local", "phone", "panel" })
     results.Add(new { name = origin + " 入口参数快照、来源选择与缺纸提示", result = "passed" });
 }
 var desktopRoot = new Node("generic-device");
-desktopRoot.Children.Add(Item("flatbed"));
+desktopRoot.Children.AddRange([Item("feeder"), Item("flatbed")]);
 var brotherRoot = new Node("DCP-7180DN");
 brotherRoot.Children.AddRange([Item("feeder"), Item("flatbed")]);
 var genericWia = new SourceBackend(desktopRoot);
@@ -174,10 +179,15 @@ Assert(genericWia.LastSelected == "flatbed" && dedicatedWia.LastSelected == null
 await routed.StartAsync("brother-panel", "panel", new ScanParameters(Source: "feeder"), evidence, () => Task.CompletedTask);
 Assert(dedicatedWia.LastSelected == "feeder" && genericWia.LastSelected == "flatbed",
     "panel event followed the selected desktop scanner");
-await routed.StartAsync("brother-phone", "phone", new ScanParameters(), evidence, () => Task.CompletedTask);
-Assert(dedicatedWia.LastSelected == "flatbed" && genericWia.LastSelected == "flatbed", "phone scan lost its dedicated scanner");
-results.Add(new { name = "电脑 WIA 与 Brother 面板、手机扫描按入口路由", result = "passed" });
-Console.WriteLine("PASS desktop WIA and Brother panel/phone routing");
+var phoneOptions = new ScanParameters(Source: "feeder", Color: "gray", Resolution: 600, Format: "jpeg");
+var phoneSettings = new Settings { DesktopScannerId = "generic-device" };
+var phone = await routed.StartAsync("phone-wia", "phone", phoneSettings.ForDesktopScanner(phoneOptions), evidence, () => Task.CompletedTask);
+Assert(genericWia.LastSelected == "feeder" && dedicatedWia.LastSelected == "feeder" && phone.Parameters == phoneOptions with { PaperSize = "device" },
+    "phone scan did not use the desktop backend or lost its request parameters");
+await routed.StartAsync("brother-panel-next", "panel", new ScanParameters(), evidence, () => Task.CompletedTask);
+Assert(dedicatedWia.LastSelected == "flatbed" && genericWia.LastSelected == "feeder", "phone route changed the independent Brother panel scanner");
+results.Add(new { name = "电脑和手机共用 WIA，Brother 面板按独立绑定路由", result = "passed" });
+Console.WriteLine("PASS desktop and phone share WIA; Brother panel remains independently routed");
 Json.Save(Path.Combine(evidence, "result.json"), new { groups = results.Count, assertions, hardwareOperations = 0, results });
 Console.WriteLine($"PASS {results.Count} groups, {assertions} assertions; no physical scanner access.");
 

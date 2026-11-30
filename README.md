@@ -1,6 +1,6 @@
 # 打印与扫描 · PrintScan for Windows
 
-在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。电脑扫描可选择 Windows 识别的 WIA 扫描仪。Brother DCP-7180DN 还支持机身面板扫描和手机扫码远程扫描。
+在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。电脑扫描和手机扫码远程扫描可共用 Windows 识别的 WIA 扫描仪。Brother DCP-7180DN 还支持机身面板扫描。
 
 ## 批量打印
 
@@ -16,9 +16,13 @@
 2. 在「扫描 → 选择扫描仪…」点击「查找」，选择设备。也可以在「设置 → 电脑扫描」更换。
 3. 选择设备支持的平板或自动进稿器、颜色和分辨率，再发起扫描。可保存为 PDF 或逐页 JPEG。新选设备使用驱动默认的扫描区域。
 
-## Brother DCP-7180DN 机身与手机扫描
+## 手机扫码远程扫描
 
-在「设置 → Brother 扫描连接」填写局域网 IPv4 地址，检测后绑定对应的 DCP-7180DN。机身扫描在「面板扫描」中启用，手机可从「手机扫描」扫码配对。电脑扫描仪与 Brother 绑定各自保存。已有有效 Brother 绑定默认继续供电脑扫描使用，直到用户为电脑扫描选择设备。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
+先在电脑「扫描」页选择 WIA 扫描仪，再开启「手机扫描」。手机扫码经电脑批准后，可使用该扫描仪发起任务。手机可设置设备支持的来源、颜色、分辨率和格式，扫描区域与电脑使用的设备设置一致。切换电脑上的扫描仪后，已配对的手机可继续使用同一入口。
+
+## Brother DCP-7180DN 机身面板扫描
+
+在「设置 → Brother 扫描连接」填写局域网 IPv4 地址，检测后绑定对应的 DCP-7180DN，再开启「面板扫描」。机身按键使用这项独立绑定。已有有效 Brother 绑定会继续用于电脑和手机扫描，直到用户在电脑上另选 WIA 扫描仪。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
 
 ## 从源码构建
 

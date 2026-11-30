@@ -60,7 +60,7 @@ internal sealed partial class MainForm : Form
             (id, ex) => CrashHandling.Record(ex, "scan:" + id),
             desktopBackend: new WiaBackend(() => (settings.SelectedDesktopScannerId, settings.DesktopScannerId == null), directory));
         panel = new(scans, () => settings, ValidateBrotherScanner) { ReportFailure = (stage, ex) => CrashHandling.Record(ex, stage) };
-        remote = new(scans, () => settings, ValidateBrotherScanner, Path.Combine(directory, "RemoteAccess")); printing = new(directory);
+        remote = new(scans, () => settings, ValidateDesktopScanner, Path.Combine(directory, "RemoteAccess")); printing = new(directory);
         var documents = new DocumentPreparation(directory); PreparePrintDocument = (path, token) => documents.PrepareAsync(path, token);
         scanRecords = scans.Records;
         sidebar.BackColor = Theme.Sidebar; navigation.Dock = DockStyle.None;
@@ -249,11 +249,10 @@ internal sealed partial class MainForm : Form
         deviceChecked = true; RefreshViews();
     }
     bool HasPrinterAddress => !string.IsNullOrWhiteSpace(settings.PrinterIp);
-    bool DesktopScannerSelected => !string.IsNullOrWhiteSpace(settings.SelectedDesktopScannerId);
     bool HasPrintQueue => !string.IsNullOrWhiteSpace(settings.PrinterQueue);
     Task ValidateDesktopScanner()
     {
-        if (!DesktopScannerSelected) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请先选择 Windows WIA 扫描仪。");
+        if (!settings.HasDesktopScanner) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请先选择 Windows WIA 扫描仪。");
         WiaBackend.CheckOutputFolder(settings.OutputFolder);
         return Task.CompletedTask;
     }
