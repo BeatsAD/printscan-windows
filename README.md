@@ -2,6 +2,8 @@
 
 在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。电脑扫描和手机扫码远程扫描可共用 Windows 识别的 WIA 扫描仪。Brother DCP-7180DN 还支持机身面板扫描。
 
+桌面截图来自 Windows 构建在 Wine 中的预览，使用示例设备和文件。
+
 ## 批量打印
 
 1. 在 Windows「打印机和扫描仪」中添加打印机，确认系统能打印测试页。
@@ -10,19 +12,43 @@
 
 批量打印可使用已安装的 USB、网络或共享打印队列。打印和 Brother 扫描各自配置。
 
+![Windows 批量打印页，显示当前打印队列、文件列表和打印选项](docs/images/windows-batch-print.png)
+
 ## 电脑扫描（WIA）
 
 1. 连接 USB 或网络扫描仪，安装设备的 WIA 驱动，并确认 Windows 能识别。 [Microsoft WIA](https://learn.microsoft.com/en-us/windows-hardware/drivers/image/windows-image-acquisition-drivers)
 2. 在「扫描 → 选择扫描仪…」点击「查找」，选择设备。也可以在「设置 → 电脑扫描」更换。
 3. 选择设备支持的平板或自动进稿器、颜色和分辨率，再发起扫描。可保存为 PDF 或逐页 JPEG。新选设备使用驱动默认的扫描区域。
 
+![Windows 扫描页，显示已选中的 WIA 扫描仪、扫描参数和保存选项](docs/images/windows-wia-scan.png)
+
 ## 手机扫码远程扫描
 
 先在电脑「扫描」页选择 WIA 扫描仪，再开启「手机扫描」。手机扫码经电脑批准后，可使用该扫描仪发起任务。手机可设置设备支持的来源、颜色、分辨率和格式，扫描区域与电脑使用的设备设置一致。切换电脑上的扫描仪后，已配对的手机可继续使用同一入口。
 
+![Windows 手机扫描页，显示配对二维码和已配对手机列表](docs/images/windows-phone-pairing.png)
+
+截图中的二维码用于演示。实际配对请扫电脑端生成的二维码。手机网页截图使用示例设备与样张。
+
+| 手机扫描 | PDF 预览与下载 |
+| --- | --- |
+| <img src="docs/images/phone-scan.png" width="240" alt="手机网页的扫描设置、最近任务和开始扫描按钮"> | <img src="docs/images/phone-preview.png" width="240" alt="在手机网页预览扫描样张 PDF 并下载文件"> |
+
 ## Brother DCP-7180DN 机身面板扫描
 
 在「设置 → Brother 扫描连接」填写局域网 IPv4 地址，检测后绑定对应的 DCP-7180DN，再开启「面板扫描」。机身按键使用这项独立绑定。已有有效 Brother 绑定会继续用于电脑和手机扫描，直到用户在电脑上另选 WIA 扫描仪。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
+
+![Brother DCP-7180DN 面板扫描页，显示电脑登记状态、扫描参数与保存位置](docs/images/windows-panel-scan.png)
+
+## 设备和入口
+
+```mermaid
+flowchart LR
+    Print["电脑批量打印"] --> Queue["Windows 打印队列"]
+    Desktop["电脑扫描"] --> WIA["电脑所选的 WIA 扫描仪"]
+    Phone["手机扫码扫描"] --> WIA
+    Panel["Brother 机身按键"] --> Brother["单独绑定的 DCP-7180DN"]
+```
 
 ## 从源码构建
 
