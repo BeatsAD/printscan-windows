@@ -1,14 +1,20 @@
 # 打印与扫描 · PrintScan for Windows
 
-在 Windows 电脑上批量打印 PDF 和图片，从平板或自动进稿器扫描纸质文件，也可以让手机通过扫码在浏览器里发起扫描、预览和下载。当前适配 **Brother DCP-7180DN**。
+在 Windows 电脑上选择已安装的打印队列，批量打印 PDF 和图片。Brother DCP-7180DN 还支持平板与自动进稿器扫描、机身面板扫描和手机扫码远程扫描。
 
-## 连接设备
+## 批量打印
 
-1. 在 Windows 10/11 x64 电脑安装 Brother 官方网络打印和 WIA 扫描驱动。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
-2. 首次启动进入「设置」。输入打印机的局域网 IPv4 地址，点击「检测连接」，再绑定该设备对应的 Windows 打印队列和扫描仪。
-3. 「扫描」支持 PDF 和逐页 JPEG。需要在打印机旁操作时，可启用「面板扫描」并按提示选择电脑。手机远程扫描使用内置 Tailscale 通道，首次配对需电脑批准，设备旁需事先放好原稿。
+1. 在 Windows「打印机和扫描仪」中添加打印机，确认系统能打印测试页。
+2. 在应用的「批量打印」页点击「选择打印队列…」，选择需要使用的 Windows 队列。也可在「设置 → 打印」更换。
+3. 添加文件并设置页码、份数和单双面。打印使用队列的默认纸张，双面取决于驱动与设备能力。任务进入系统队列后，可以从「任务记录」查看对应队列。
 
-其他型号需要验证系统打印队列、WIA 扫描和机身触发。当前版本以 DCP-7180DN 的型号校验和面板协议为基础。
+批量打印可使用已安装的 USB、网络或共享打印队列。打印和 Brother 扫描各自配置。
+
+## Brother DCP-7180DN 扫描
+
+1. 在 Windows 10/11 x64 安装 Brother 官方网络 WIA 驱动。 [Brother 官方驱动下载](https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn)
+2. 在「设置 → Brother 扫描连接」填写设备的局域网 IPv4 地址，检测后绑定对应的扫描仪。
+3. 「扫描」支持 PDF 和逐页 JPEG。机身操作可启用「面板扫描」并按提示选择电脑。手机远程扫描使用内置 Tailscale 通道，首次配对需电脑批准，设备旁需事先放好原稿。
 
 ## 从源码构建
 

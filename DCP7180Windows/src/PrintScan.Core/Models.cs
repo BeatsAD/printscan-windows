@@ -27,14 +27,15 @@ public sealed record ScanParameters(string Source = "flatbed", string Color = "c
     }
 }
 
-public sealed class Settings
+public sealed class Settings : IJsonOnDeserialized
 {
     public string PrinterIp { get; set; } = "";
     public string ScannerId { get; set; } = "";
     public string ScannerName { get; set; } = "";
     public string ScannerBoundIp { get; set; } = "";
     public string PrinterQueue { get; set; } = "";
-    public string QueueBoundIp { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QueueBoundIp { get; set; }
     public string OutputFolder { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "扫描文件");
     public string PanelName { get; set; } = "Win-" + Environment.MachineName.Replace(" ", "")[..Math.Min(11, Environment.MachineName.Replace(" ", "").Length)];
     public bool PanelEnabled { get; set; }
@@ -47,6 +48,13 @@ public sealed class Settings
     public ScanParameters Scan { get; set; } = new();
     public string ScanDismissedResultId { get; set; } = "";
     public ScanParameters PanelScan { get; set; } = new();
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        // Old settings can still contain a queue left over from a previous device address.
+        if (QueueBoundIp != null && QueueBoundIp != PrinterIp) PrinterQueue = "";
+        QueueBoundIp = null;
+    }
+
     public static string ValidateIp(string ip, bool allowLoopback = false)
     {
         var parts = ip.Split('.');

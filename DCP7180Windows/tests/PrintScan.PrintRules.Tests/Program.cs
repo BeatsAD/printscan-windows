@@ -16,7 +16,28 @@ PrintBatch Fixture()
     for (int i = 0; i < pages.Length; i++) { var item = batch.Items[i]; batch.CompletePreparation(item, batch.BeginPreparation(item), new(item.Path + ".prepared.pdf", pages[i], "source", "content", "fixture", "1"), null); }
     batch.Items[0].RangeText = "1-4"; batch.Items[0].Copies = 2; batch.Items[3].RangeText = "2-5"; return batch;
 }
-var options = new PrintBatchSettings("192.0.2.1", "Brother fixture", "192.0.2.1", "simplex");
+// A valid older selection migrates once. An old invalidated queue must be chosen again.
+string settingsFile = Path.Combine(folder, "legacy-settings.json");
+const string legacyQueue = "Existing Brother queue";
+foreach (bool valid in new[] { true, false })
+{
+    Json.Save(settingsFile, new Settings
+    {
+        PrinterIp = "192.0.2.1", PrinterQueue = legacyQueue,
+        QueueBoundIp = valid ? "192.0.2.1" : "192.0.2.2",
+        ScannerId = "test-scanner", ScannerBoundIp = "192.0.2.1", PanelEnabled = true
+    });
+    var loaded = Json.Read<Settings>(settingsFile);
+    Assert(loaded.PrinterQueue == (valid ? legacyQueue : ""), "migration changed the meaning of an older queue binding");
+    Assert(loaded.ScannerId == "test-scanner" && loaded.ScannerBoundIp == "192.0.2.1" && loaded.PanelEnabled,
+        "print queue migration overwrote scan settings");
+    loaded.PrinterQueue = "USB Office Printer";
+    loaded.PrinterIp = "";
+    Json.Save(settingsFile, loaded);
+    Assert(!File.ReadAllText(settingsFile).Contains("queueBoundIp") && Json.Read<Settings>(settingsFile).PrinterQueue == "USB Office Printer",
+        "new queue selection depends on the scan address");
+}
+var options = new PrintBatchSettings(@"\\printserver\Warehouse Printer", "simplex");
 var batch = Fixture(); Assert(batch.SelectedPageTotal == 25, "design total is not 25");
 batch.Items[^1].Selected = false; Assert(batch.SelectedPageTotal == 24, "unchecked file counted");
 batch.Items[0].RangeText = "13"; Assert(batch.SelectedPageTotal == null, "invalid range reported a complete total");
@@ -28,7 +49,7 @@ await entered.Task;
 Reject(() => batch.Items[0].Copies = 3, "copies edited while submitting"); Reject(() => batch.Items[0].RangeText = "2", "range edited while submitting"); Reject(() => batch.Items[1].Selected = false, "selection edited while submitting");
 await batch.RunPreparedAsync(options, _ => Task.CompletedTask, _ => throw new Exception("duplicate batch"));
 batch.Stop(); release.SetResult(); await running;
-Assert(jobs.Count == 1 && jobs[0].Copies == 2 && jobs[0].Pages.Canonical == "1-4" && jobs[0].PrintedPages == 8 && jobs[0].PrintArguments == "1-4,2x,simplex,fit,paper=A4", "snapshot/stop/arguments failed");
+Assert(jobs.Count == 1 && jobs[0].Settings.PrinterQueue == options.PrinterQueue && jobs[0].Copies == 2 && jobs[0].Pages.Canonical == "1-4" && jobs[0].PrintedPages == 8 && jobs[0].PrintArguments == "1-4,2x,simplex,fit", "snapshot/stop/arguments failed");
 Assert(!batch.Items[0].Selected && batch.SubmittedCount == 1 && batch.PendingCount == 5, "submitted item remained selected");
 await batch.RunPreparedAsync(options, _ => Task.CompletedTask, job => { jobs.Add(job); return Task.CompletedTask; }); Assert(jobs.Count == 6 && batch.SelectedPageTotal == 0, "resume replayed accepted job");
 foreach (bool uncertain in new[] { false, true })
@@ -54,7 +75,7 @@ Assert(blocked.FailureStage == PrintFailureStage.Preflight && missing.FailureSta
 batch = Fixture(); calls = 0;
 await batch.RunPreparedAsync(options, _ => Task.CompletedTask, _ => { calls++; return Task.CompletedTask; },
     () => Task.FromException(new PrintFailureException(PrintFailureCode.QueueUnavailable, "queue missing")));
-Assert(calls == 0 && batch.DeviceFailure == PrintFailureCode.QueueUnavailable && batch.Items.All(x => !x.HasFailure), "device failure polluted file state");
+Assert(calls == 0 && batch.DeviceFailure == PrintFailureCode.QueueUnavailable && batch.Message.Contains(options.PrinterQueue) && batch.Items.All(x => !x.HasFailure), "queue failure lost its destination or polluted file state");
 batch.ClearDeviceFailure();
 await batch.RunPreparedAsync(options, _ => Task.CompletedTask, _ => ++calls == 2
     ? Task.FromException(new PrintSubmissionException("accepted but not saved", false, queue: options.PrinterQueue, label: "fixture-job", submitted: true))
@@ -70,7 +91,7 @@ ranges.Changed += () => notifications++;
 ranges.ApplyPageRange(rangeItem.Id, PrintPageRangeMode.Custom, "1-3,5-5,7-9", rangeGeneration);
 Assert(rangeItem.RangeText == "1-3,5,7-9" && rangeItem.RangeMode == PrintPageRangeMode.Custom && ranges.SelectedPageTotal == 31 && notifications == 0, "range draft application / total / notification contract");
 var customJob = new PrintJobSnapshot(Guid.NewGuid(), rangeItem.Id, rangeItem.Path, rangeItem.Document!, PageSelection.Parse(rangeItem.RangeText, 12), rangeItem.Copies, options);
-Assert(customJob.PrintArguments == "1-3,5,7-9,2x,simplex,fit,paper=A4" && customJob.PrintedPages == 14, "design custom range did not enter exact print arguments");
+Assert(customJob.PrintArguments == "1-3,5,7-9,2x,simplex,fit" && customJob.PrintedPages == 14, "design custom range did not enter exact print arguments");
 void RangeUnchanged(Action action, string reason)
 {
     var before = (rangeItem.RangeText, rangeItem.RangeMode); Reject(action, reason);
@@ -91,7 +112,7 @@ Assert(rangeItem.RangeText == "12" && rangeItem.RangeMode == PrintPageRangeMode.
 var rangeJobs = new List<PrintJobSnapshot>();
 foreach (var other in ranges.Items.Skip(1)) other.Selected = false;
 await ranges.RunPreparedAsync(options, _ => Task.CompletedTask, job => { rangeJobs.Add(job); return Task.CompletedTask; });
-Assert(rangeJobs.Single().PrintArguments == "12,2x,simplex,fit,paper=A4", "single page did not enter print arguments");
+Assert(rangeJobs.Single().PrintArguments == "12,2x,simplex,fit", "single page did not enter print arguments");
 RangeUnchanged(() => ranges.ApplyPageRange(rangeItem.Id, PrintPageRangeMode.All, "全部", rangeGeneration), "submitted range changed");
 ranges = Fixture(); rangeItem = ranges.Items[0]; rangeGeneration = rangeItem.PreparationGeneration;
 ranges.ApplyPageRange(rangeItem.Id, PrintPageRangeMode.All, "", rangeGeneration);

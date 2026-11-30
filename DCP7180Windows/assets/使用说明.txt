@@ -1,12 +1,12 @@
 打印与扫描 · PrintScan
-适用系统为 Windows 10/11 x64，首个适配型号是 Brother DCP-7180DN。
+适用系统为 Windows 10/11 x64。打印可选择系统已安装的队列，扫描适配 Brother DCP-7180DN。
 
 首次连接
 1. 运行安装程序，或解压便携 ZIP 后运行 PrintScan.exe。
-2. 安装 Brother 官方打印与 WIA 扫描驱动，并在驱动中选网络连接。
+2. 在 Windows 中添加打印机后，在应用的「批量打印」页点击「选择打印队列…」。应用保存所选队列，并使用它的默认纸张。
+3. 使用 Brother 扫描时，安装官方 WIA 扫描驱动，并在驱动中选网络连接。
    https://support.brother.com/g/b/downloadtop.aspx?c=cn&lang=zh&prod=dcp7180dn_cn
-3. 在应用“设置”输入打印机实际 IPv4 地址，点击“检测连接”。
-4. 在设置里分别选择对应这台设备的 Windows 打印队列和 WIA 扫描仪。
+4. 在「设置 → Brother 扫描连接」输入设备实际 IPv4 地址，点击「检测连接」，再绑定对应的 WIA 扫描仪。
 5. 需要时更改扫描保存位置，默认目录是当前用户的 Downloads\扫描文件。
 
 电脑操作

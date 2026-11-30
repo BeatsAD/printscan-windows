@@ -198,7 +198,7 @@ public sealed class PrintBatch
             return selected.Aggregate(0L, (sum, x) => checked(sum + PageSelection.Parse(x.RangeText, x.Document!.PageCount).Count * x.Copies));
         }
     }
-    public async Task RunPreparedAsync(PrintBatchSettings settings, Func<PrintJobSnapshot, Task> validate, Func<PrintJobSnapshot, Task> submit, Func<Task>? checkPrinter = null)
+    public async Task RunPreparedAsync(PrintBatchSettings settings, Func<PrintJobSnapshot, Task> validate, Func<PrintJobSnapshot, Task> submit, Func<Task>? checkQueue = null)
     {
         if (IsRunning || PendingCount == 0) return;
         IsRunning = true; StopRequested = false; Error = null; DeviceFailure = null; Message = "正在检查所选文件…"; Changed?.Invoke();
@@ -227,9 +227,9 @@ public sealed class PrintBatch
                 Error = Message = $"有 {selected.Length - jobs.Count} 个文件需处理。请查看对应行，或取消勾选后打印其余文件。";
                 return;
             }
-            if (!StopRequested && checkPrinter != null)
+            if (!StopRequested && checkQueue != null)
             {
-                try { await checkPrinter(); }
+                try { await checkQueue(); }
                 catch (Exception ex) { SetDeviceFailure(ex, settings); return; }
             }
             for (int i = 0; i < jobs.Count && !StopRequested; i++)
@@ -265,7 +265,8 @@ public sealed class PrintBatch
     void SetDeviceFailure(Exception error, PrintBatchSettings settings)
     {
         DeviceFailure = (error as PrintFailureException)?.Code ?? PrintFailureCode.PrinterUnavailable;
-        Error = Message = $"打印机 {settings.PrinterIp} · 已提交 {SubmittedCount} 项。{error.Message}";
+        string queue = string.IsNullOrWhiteSpace(settings.PrinterQueue) ? "未选择队列" : settings.PrinterQueue;
+        Error = Message = $"打印队列：{queue} · 已提交 {SubmittedCount} 项。{error.Message}";
     }
     public async Task RunAsync(Func<string, Task> submit)
     {

@@ -48,7 +48,7 @@ internal sealed partial class MainForm
         page.Footer(ActionButton("扫描文稿", () => { navigation.SelectedIndex = 2; return Task.CompletedTask; }), ActionButton("打印文件…", () => { navigation.SelectedIndex = 1; return ChoosePrintFile(); }, true));
         page.Updates.Add(() =>
         {
-            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = QueueBound ? settings.PrinterQueue + " · 已绑定" : "未绑定"; scanner.Text = ScannerBound ? settings.ScannerName + " · 已绑定" : "未绑定";
+            address.Text = HasPrinterAddress ? settings.PrinterIp : "尚未配置"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; scanner.Text = ScannerBound ? settings.ScannerName + " · 已绑定" : "未绑定";
             identity.Set(!deviceChecked ? "正在检查…" : printerStatus?.State ?? connectionError ?? "未连接", warning: deviceChecked && printerStatus == null, active: !deviceChecked);
             hints.SetToolTip(identity, connectionError); toner.Amount = printerStatus?.Toner; jobs.Text = printerStatus == null ? "—" : printerStatus.QueuedJobs + " 个";
         }); return page;
@@ -480,11 +480,14 @@ internal sealed partial class MainForm
     UtilityPage SettingsPage()
     {
         var page = new UtilityPage("设置"); Help(page, "关于", AppName + "\n版本 " + Application.ProductVersion.Split('+')[0] + "\nWindows 10/11 x64\nBrother DCP-7180DN");
-        var connection = page.Section("设备连接"); var ip = Ui.Input(settings.PrinterIp);
+        var print = page.Section("打印"); var queue = Ui.Field("");
+        var chooseQueue = ActionButton("选择…", ChooseQueue, quiet: true);
+        print.AddRow(new FormRow("Windows 打印队列", queue, chooseQueue));
+        var connection = page.Section("Brother 扫描连接"); var ip = Ui.Input(settings.PrinterIp);
         connection.AddRow(new FormRow("打印机地址", ip, ActionButton("检测连接", () => ApplyAddress(ip), quiet: true))); connection.AddRow(new FormRow("型号", Ui.Field("Brother DCP-7180DN")));
-        var devices = page.Section("打印与扫描"); var scanner = Ui.Field(""); var queue = Ui.Field("");
+        var devices = page.Section("扫描"); var scanner = Ui.Field("");
         devices.AddRow(new FormRow("扫描仪", scanner, ActionButton("更改…", ChooseScanner, quiet: true)));
-        devices.AddRow(new FormRow("打印队列", queue, ActionButton("更改…", ChooseQueue, quiet: true))); devices.AddRow(SaveFolderRow(page));
+        devices.AddRow(SaveFolderRow(page));
         var background = page.Section("后台"); var login = new ToggleSwitch("登录时启动"); var awake = new ToggleSwitch("接收时保持唤醒");
         background.AddRow(new FormRow("登录时启动", login)); background.AddRow(new FormRow("接收时保持唤醒", awake));
         login.Click += async (_, _) => await Run(() => { Program.LoginStartup(!settings.StartAtLogin); settings.StartAtLogin = !settings.StartAtLogin; Save(); return Task.CompletedTask; }, login);
@@ -496,7 +499,7 @@ internal sealed partial class MainForm
         extra.AddRow(new FormRow("诊断与数据", Ui.Label(""), ActionButton("打开目录", () => { Processes.Open(directory); return Task.CompletedTask; }, quiet: true)));
         extra.AddRow(new FormRow("崩溃日志", Ui.Label(""), ActionButton("打开日志", () => { Directory.CreateDirectory(CrashHandling.LogDirectory); Processes.Open(CrashHandling.LogDirectory); return Task.CompletedTask; }, quiet: true)));
         extra.AddRow(new FormRow("使用帮助", Ui.Label(""), ActionButton("查看说明", () => { Processes.Open(Processes.Component("使用说明.txt")); return Task.CompletedTask; }, quiet: true)));
-        page.Updates.Add(() => { scanner.Text = ScannerBound ? settings.ScannerName : "未绑定"; queue.Text = QueueBound ? settings.PrinterQueue : "未绑定"; hints.SetToolTip(scanner, settings.ScannerId); login.Checked = settings.StartAtLogin; awake.Checked = settings.KeepAwake; }); return page;
+        page.Updates.Add(() => { scanner.Text = ScannerBound ? settings.ScannerName : "未绑定"; queue.Text = HasPrintQueue ? settings.PrinterQueue : "未选择"; chooseQueue.Enabled = !printingNow; hints.SetToolTip(scanner, settings.ScannerId); login.Checked = settings.StartAtLogin; awake.Checked = settings.KeepAwake; }); return page;
     }
     async Task ApplyAddress(InputField input)
     {
@@ -508,7 +511,7 @@ internal sealed partial class MainForm
         if (next != settings.PrinterIp)
         {
             if (HasPrinterAddress && MessageBox.Show(this, "更换地址会关闭手机和面板接收，需要重新绑定设备。", "更换打印机地址", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
-            await StopPanel(); await remote.StopAsync(); EnsureCanConfigure(); settings.PrinterIp = next; Save(); printBatch.ClearDeviceFailure();
+            await StopPanel(); await remote.StopAsync(); EnsureCanConfigure(); settings.PrinterIp = next; Save();
         }
         input.Text = settings.PrinterIp; printerStatus = status; deviceChecked = true; connectionError = null;
     }
@@ -557,24 +560,50 @@ internal sealed partial class MainForm
         };
         dialog.ShowDialog(this); await Task.CompletedTask;
     }
-    async Task ChooseQueue()
+    Task ChooseQueue()
     {
-        EnsureCanConfigure();
-        if (!HasPrinterAddress) throw new UserOperationException("请先在设置中填写并检测打印机地址。");
-        var list = Printing.Queues();
-        if (list.Count == 0)
+        if (printingNow) throw new UserOperationException("请等待当前批次提交结束，再更换打印队列。");
+        string[] queues = printing.Queues();
+        if (queues.Length == 0)
         {
-            var driver = new TaskDialogButton("安装 Brother 驱动…");
-            if (ShowRecovery("绑定打印队列", "未发现 Brother 打印队列", "请先安装 Brother 官方打印驱动，再返回绑定队列。", driver) == driver)
-                Processes.Open(Program.DriverUrl);
-            return;
+            var settingsButton = new TaskDialogButton("打开 Windows 打印设置");
+            if (ShowRecovery("选择打印队列", "Windows 中还没有打印队列", "请在 Windows 的打印机和扫描仪设置中添加设备，再返回选择。", settingsButton) == settingsButton)
+                Processes.Open("ms-settings:printers");
+            return Task.CompletedTask;
         }
-        using var dialog = new Form { Text = "绑定打印队列", ClientSize = new Size(Theme.Px(this, 540), Theme.Px(this, 145)), AutoScaleMode = AutoScaleMode.None, Font = Font, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Surface };
-        var select = Ui.Combo(list.ToArray()); var bind = Ui.Button("绑定", true); dialog.Controls.Add(select); dialog.Controls.Add(bind); dialog.AcceptButton = bind;
+
+        using var dialog = new Form
+        {
+            Text = "选择 Windows 打印队列", ClientSize = new(Theme.Px(this, 540), Theme.Px(this, 145)),
+            AutoScaleMode = AutoScaleMode.None, Font = Theme.Font(), StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Surface
+        };
+        var select = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Windows 打印队列" };
+        select.Items.AddRange(queues);
+        select.SelectedIndex = Array.FindIndex(queues, name => string.Equals(name, settings.PrinterQueue, StringComparison.OrdinalIgnoreCase));
+        var apply = Ui.Button("使用此队列", true);
+        apply.DialogResult = DialogResult.OK;
+        apply.Enabled = select.SelectedIndex >= 0;
+        select.SelectedIndexChanged += (_, _) => apply.Enabled = select.SelectedIndex >= 0;
+        dialog.Controls.AddRange([select, apply]);
+        dialog.AcceptButton = apply;
         void ArrangeDialog()
-        { int pad = Theme.Px(dialog, 22); select.SetBounds(pad, pad, dialog.ClientSize.Width - pad * 2, select.GetPreferredSize(Size.Empty).Height); var size = bind.GetPreferredSize(Size.Empty); bind.SetBounds(dialog.ClientSize.Width - pad - size.Width, dialog.ClientSize.Height - pad - size.Height, size.Width, size.Height); }
-        dialog.Layout += (_, _) => ArrangeDialog(); dialog.DpiChanged += (_, _) => ArrangeDialog();
-        bind.Click += (_, _) => { if (select.SelectedItem is string q && MessageBox.Show(dialog, $"确认队列“{q}”的端口指向 {settings.PrinterIp}？", "确认打印机", MessageBoxButtons.OKCancel) == DialogResult.OK) { settings.PrinterQueue = q; settings.QueueBoundIp = settings.PrinterIp; Save(); printBatch.ClearDeviceFailure(); dialog.DialogResult = DialogResult.OK; } };
-        dialog.ShowDialog(this); await Task.CompletedTask;
+        {
+            int pad = Theme.Px(dialog, 22);
+            select.SetBounds(pad, pad, dialog.ClientSize.Width - pad * 2, select.PreferredHeight);
+            var size = apply.GetPreferredSize(Size.Empty);
+            apply.SetBounds(dialog.ClientSize.Width - pad - size.Width, dialog.ClientSize.Height - pad - size.Height, size.Width, size.Height);
+        }
+        dialog.Layout += (_, _) => ArrangeDialog();
+        dialog.DpiChanged += (_, _) => ArrangeDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK || select.SelectedItem is not string queue) return Task.CompletedTask;
+
+        printing.ValidateQueue(queue);
+        string previous = settings.PrinterQueue;
+        settings.PrinterQueue = queue;
+        try { Save(); }
+        catch { settings.PrinterQueue = previous; throw; }
+        printBatch.ClearDeviceFailure();
+        return Task.CompletedTask;
     }
 }

@@ -229,7 +229,7 @@ internal sealed partial class MainForm
     {
         if (printingNow || printBatch.PendingCount == 0 || installingWord) return;
         if (printFileGrid != null && !printFileGrid.CommitParameters()) return;
-        var options = new PrintBatchSettings(settings.PrinterIp, settings.PrinterQueue, settings.QueueBoundIp, new[] { "simplex", "duplexlong", "duplexshort" }[selectedSides]);
+        var options = new PrintBatchSettings(settings.PrinterQueue, new[] { "simplex", "duplexlong", "duplexshort" }[selectedSides]);
         SetNotice("");
         await printBatch.RunPreparedAsync(options, async job =>
         {
@@ -240,24 +240,28 @@ internal sealed partial class MainForm
                 if (ex is PrintFailureException) throw;
                 throw PrintFailures.Create(PrintFailureCode.Unknown, job.SourcePath, ex);
             }
-        }, printing.PrintAsync, () => CheckPrintDevice(options));
+        }, printing.PrintAsync, () =>
+        {
+            printing.ValidateQueue(options.PrinterQueue);
+            return Task.CompletedTask;
+        });
         recordsRevision++; RefreshViews();
     }
-    async Task CheckPrintDevice(PrintBatchSettings options)
+    Task RecheckPrintQueue()
     {
-        try { await printing.CheckPrinter(new Settings { PrinterIp = options.PrinterIp, PrinterQueue = options.PrinterQueue, QueueBoundIp = options.QueueBoundIp }); }
-        catch (Exception ex)
+        var options = new PrintBatchSettings(settings.PrinterQueue, "");
+        try
         {
-            CrashHandling.Record(ex, "print-device-check");
-            if (ex is PrintFailureException) throw;
-            throw new PrintFailureException(PrintFailureCode.PrinterUnavailable, "无法检测打印机。请检查电源、网络和队列设置后再检测。", ex);
+            printing.ValidateQueue(options.PrinterQueue);
+            printBatch.ClearDeviceFailure();
+            SetNotice("Windows 打印队列可用，可以提交任务。");
         }
-    }
-    async Task RecheckPrintDevice()
-    {
-        var options = new PrintBatchSettings(settings.PrinterIp, settings.PrinterQueue, settings.QueueBoundIp, "");
-        try { await CheckPrintDevice(options); printBatch.ClearDeviceFailure(); SetNotice("打印机连接检查通过，可以开始打印。"); }
-        catch (PrintFailureException ex) { printBatch.ReportDeviceFailure(ex, options); }
+        catch (PrintFailureException ex)
+        {
+            CrashHandling.Record(ex, "print-queue-check");
+            printBatch.ReportDeviceFailure(ex, options);
+        }
+        return Task.CompletedTask;
     }
     UtilityPage PrintPage()
     {
@@ -278,22 +282,22 @@ internal sealed partial class MainForm
         var empty = Ui.Label("添加文件或将文档拖到这里", true); empty.TextAlign = ContentAlignment.MiddleCenter; empty.BackColor = Theme.Card;
         var rangeHelp = Ui.Label("选择打印页码；自定义支持多个范围。", true);
         var parameters = new FlowLayoutPanel { BackColor = Theme.Card, WrapContents = true, AutoScroll = false, Padding = new Padding(8), Margin = Padding.Empty };
-        var printer = Ui.Field(""); printer.AccessibleName = "当前绑定打印机";
+        var printer = Ui.Field(""); printer.AccessibleName = "当前 Windows 打印队列";
         var sides = Ui.Combo(["单面", "双面 · 长边翻转", "双面 · 短边翻转"], selectedSides); sides.AccessibleName = "打印方式";
         sides.SelectedIndexChanged += (_, _) => selectedSides = sides.SelectedIndex;
         var batch = ActionButton("批量设置", ApplyBatchCopies, quiet: true);
-        var printerLabel = Ui.Label("打印机"); var paper = Ui.Field("A4"); var scale = Ui.Field("适合纸张");
+        var printerLabel = Ui.Label("打印队列"); var paper = Ui.Field("默认纸张"); var scale = Ui.Field("适合纸张");
         parameters.Controls.AddRange([printerLabel, printer, sides, paper, scale, batch]);
         var status = new StatusLine { AccessibleName = "批量打印状态" };
-        var bind = ActionButton("绑定打印队列…", ChooseQueue, quiet: true);
-        var detect = ActionButton("检测连接", RecheckPrintDevice, quiet: true);
+        var chooseQueue = ActionButton("选择打印队列…", ChooseQueue, quiet: true);
+        var detect = ActionButton("检查队列", RecheckPrintQueue, quiet: true);
         var problems = Ui.Button("查看问题", quiet: true);
         problems.Click += (_, _) =>
         {
             var item = printBatch.Items.FirstOrDefault(x => x.Selected && x.HasFailure) ?? printBatch.Items.FirstOrDefault(x => x.HasFailure);
             if (item != null) grid.FocusItem(item, "preview");
         };
-        status.Actions.Controls.AddRange([bind, detect, problems]);
+        status.Actions.Controls.AddRange([chooseQueue, detect, problems]);
         content.Controls.AddRange([formats, word, toolbar, grid, empty, rangeHelp, parameters, status]);
         content.Layout += (_, _) =>
         {
@@ -307,7 +311,7 @@ internal sealed partial class MainForm
             rangeHelp.SetBounds(0, bottom + px(3), w, px(24)); parameters.SetBounds(0, bottom + px(30), w, settingsHeight);
             status.SetBounds(0, parameters.Bottom + px(3), w, px(34));
             printerLabel.Size = new(px(64), px(30)); printer.Size = new(px(w < px(960) ? 210 : 260), px(30));
-            sides.Size = new(px(158), px(30)); paper.Size = new(px(52), px(30)); scale.Size = new(px(92), px(30)); batch.Size = new(px(90), px(30));
+            sides.Size = new(px(158), px(30)); paper.Size = new(px(74), px(30)); scale.Size = new(px(92), px(30)); batch.Size = new(px(90), px(30));
             foreach (Control control in parameters.Controls) control.Margin = new Padding(0, 0, px(8), px(8));
         };
         void Drop(object? _, DragEventArgs e) { if (!printingNow && e.Data?.GetData(DataFormats.FileDrop) is string[] files) AddPrintFiles(files); }
@@ -329,28 +333,28 @@ internal sealed partial class MainForm
             retry.Visible = grid.CurrentRow?.Tag is PrintBatchItem current && current.HasFailure;
             retry.Enabled = !printingNow;
             skipped.Visible = printImportDetails.Count > 0;
-            printer.Text = QueueBound ? settings.PrinterQueue : "未绑定打印队列";
+            printer.Text = HasPrintQueue ? settings.PrinterQueue : "未选择打印队列";
             var selected = printBatch.Items.Where(x => x.Selected).ToArray();
             int failed = selected.Count(x => x.HasFailure);
-            bool bindRequired = !QueueBound || printBatch.DeviceFailure == PrintFailureCode.QueueUnavailable;
-            bind.Visible = !printingNow && bindRequired;
-            detect.Visible = !printingNow && !bindRequired && printBatch.DeviceFailure != null;
-            problems.Visible = !printingNow && !bind.Visible && !detect.Visible && printBatch.Items.Any(x => x.HasFailure);
+            bool queueRequired = !HasPrintQueue || printBatch.DeviceFailure == PrintFailureCode.QueueUnavailable;
+            chooseQueue.Visible = !printingNow;
+            detect.Visible = !printingNow && HasPrintQueue && printBatch.DeviceFailure != null;
+            problems.Visible = !printingNow && !detect.Visible && printBatch.Items.Any(x => x.HasFailure);
             bool valid = selected.Length > 0 && !grid.HasInputErrors && selected.All(x => x.Pending && x.ValidationError == null && !x.HasFailure);
-            submit.Visible = !printingNow; submit.Enabled = !bindRequired && printBatch.DeviceFailure == null && valid && !installingWord;
+            submit.Visible = !printingNow; submit.Enabled = !queueRequired && printBatch.DeviceFailure == null && valid && !installingWord;
             submit.Text = $"{(printBatch.SubmittedCount > 0 ? "打印剩余" : "开始打印")}（{printBatch.PendingCount}）";
             stop.Visible = printingNow; stop.Enabled = !printBatch.StopRequested;
             stop.Text = printBatch.StopRequested ? "正在停止后续提交…" : "停止后续提交";
             page.FooterSummary.Text = printingNow ? printBatch.Message : $"已选 {printBatch.PendingCount} 个文件" + (!grid.HasInputErrors && printBatch.SelectedPageTotal is { } total ? $" · 共打印 {total} 页" : " · 页数待核对");
             page.FooterSummary.AutoEllipsis = true;
             string text = printingNow || printBatch.DeviceFailure != null ? printBatch.Message
-                : bindRequired ? "请为当前打印机绑定 Windows 打印队列"
+                : queueRequired ? "请先选择 Windows 打印队列"
                 : failed > 0 ? $"有 {failed} 个文件需处理，可取消勾选后打印其余文件"
                 : printBatch.Error != null ? printBatch.Message
                 : selected.Any(x => x.Document == null) ? "正在准备文档…"
                 : !valid && selected.Length > 0 ? "请检查所选文件的页码或提交状态"
-                : "开始前将核对文件与打印机连接";
-            status.Set(text, warning: bindRequired || printBatch.Error != null || failed > 0, active: printingNow);
+                : "开始前将核对文件与 Windows 打印队列";
+            status.Set(text, warning: queueRequired || printBatch.Error != null || failed > 0, active: printingNow);
         });
         return page;
     }

@@ -23,55 +23,51 @@ internal sealed class Printing(string directory)
 {
     readonly string history = Path.Combine(directory, "print-history.json");
     public List<PrintRecord> Records { get; } = File.Exists(Path.Combine(directory, "print-history.json")) ? Json.Read<List<PrintRecord>>(Path.Combine(directory, "print-history.json")) : [];
-    public static List<string> Queues() => PrinterSettings.InstalledPrinters.Cast<string>().Where(x => x.Contains("7180", StringComparison.OrdinalIgnoreCase)).ToList();
-    internal Func<Settings, Task> CheckPrinter { get; init; } = ValidatePrinter;
+    internal Func<IEnumerable<string>> InstalledQueues { get; init; } = () => PrinterSettings.InstalledPrinters.Cast<string>();
     internal Func<ProcessStartInfo, Task<int>> SubmitProcess { get; init; } = async start => (await Processes.RunAsync(start, TimeSpan.FromMinutes(2))).Exit;
     internal Action<string, List<PrintRecord>> SaveRecords { get; init; } = Json.Save;
-    static async Task ValidatePrinter(Settings settings)
+
+    public string[] Queues()
     {
-        if (settings.PrinterQueue.Length == 0 || settings.QueueBoundIp != settings.PrinterIp)
-            throw new PrintFailureException(PrintFailureCode.QueueUnavailable, "请为当前打印机绑定 Windows 打印队列。");
-        List<string> queues;
-        try { queues = Queues(); }
-        catch (Exception ex) { throw new PrintFailureException(PrintFailureCode.PrinterUnavailable, "无法读取 Windows 打印队列。请检查 Windows 打印服务后重新检测。", ex); }
-        if (!queues.Contains(settings.PrinterQueue, StringComparer.OrdinalIgnoreCase))
-            throw new PrintFailureException(PrintFailureCode.QueueUnavailable, "原有打印队列已不可用，请重新绑定当前打印机的队列。");
-        PrinterStatus status;
-        try { status = await Ipp.StatusAsync(settings.PrinterIp); }
-        catch (Exception ex) { throw new PrintFailureException(PrintFailureCode.PrinterUnavailable, ex.Message, ex); }
-        if (!status.AcceptingJobs)
-            throw new PrintFailureException(PrintFailureCode.PrinterNotAccepting, "打印机暂不接受任务。请查看打印机面板并解除暂停或处理设备提示，再检测连接。");
+        try { return InstalledQueues().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToArray(); }
+        catch (Exception ex) { throw new PrintFailureException(PrintFailureCode.PrinterUnavailable, "无法读取 Windows 打印队列。请检查 Windows 打印服务后重试。", ex); }
     }
-    public Task PrintAsync(Settings settings, string path, int copies, string duplex) => PrintInternalAsync(settings, path, copies, duplex, null);
-    public Task PrintAsync(PrintJobSnapshot job) => PrintInternalAsync(new Settings { PrinterIp = job.Settings.PrinterIp, PrinterQueue = job.Settings.PrinterQueue, QueueBoundIp = job.Settings.QueueBoundIp }, job.SourcePath, job.Copies, job.Settings.Duplex, job);
-    async Task PrintInternalAsync(Settings settings, string path, int copies, string duplex, PrintJobSnapshot? job)
+
+    public void ValidateQueue(string queue)
     {
-        string printable = job?.Document.Path ?? path;
-        var record = new PrintRecord { File = path, Queue = settings.PrinterQueue, Label = "4F_" + Guid.NewGuid().ToString("N") + Path.GetExtension(printable),
-            PreparedFile = job?.Document.Path ?? "", BatchId = job?.BatchId, Pages = job?.Pages.Canonical ?? "全部", Copies = copies,
-            PrintedPages = job?.PrintedPages, Engine = job?.Document.Engine ?? "", EngineVersion = job?.Document.EngineVersion ?? "" };
+        if (string.IsNullOrWhiteSpace(queue))
+            throw new PrintFailureException(PrintFailureCode.QueueUnavailable, "请先选择 Windows 打印队列。");
+        if (!Queues().Contains(queue, StringComparer.OrdinalIgnoreCase))
+            throw new PrintFailureException(PrintFailureCode.QueueUnavailable, $"Windows 中找不到打印队列“{queue}”。请重新选择。");
+    }
+
+    public async Task PrintAsync(PrintJobSnapshot job)
+    {
+        string path = job.SourcePath;
+        string printable = job.Document.Path;
+        var record = new PrintRecord
+        {
+            File = path, Queue = job.Settings.PrinterQueue, Label = "4F_" + Guid.NewGuid().ToString("N") + Path.GetExtension(printable),
+            PreparedFile = printable, BatchId = job.BatchId, Pages = job.Pages.Canonical, Copies = job.Copies,
+            PrintedPages = job.PrintedPages, Engine = job.Document.Engine, EngineVersion = job.Document.EngineVersion
+        };
         Records.Add(record); bool attempted = false;
         try
         {
             try { SaveRecords(history, Records); }
             catch (Exception ex) { throw new PrintFailureException(PrintFailureCode.LocalStorage, "无法保存本机任务记录，本项未提交。请检查可用空间和目录权限。", ex); }
-            if (job == null) PrintFailures.ReadSource(path, () => { PrintBatch.ValidateFile(path); return true; });
-            if (job == null && Path.GetExtension(path).ToLowerInvariant() is ".doc" or ".docx") throw new IOException("Word 需要先准备为可打印文档。");
-            if (copies is < 1 or > 99 || duplex is not ("simplex" or "duplexlong" or "duplexshort")) throw new ArgumentException("打印参数无效。");
-            await CheckPrinter(settings);
-            if (job != null)
-            {
-                var pages = PageSelection.Parse(job.Pages.Canonical, job.Document.PageCount);
-                if (pages.Canonical != job.Pages.Canonical || pages.Count != job.Pages.Count) throw new IOException("打印页码快照无效。");
-                await DocumentPreparation.VerifyAsync(job);
-            }
+            if (job.Copies is < 1 or > 99 || job.Settings.Duplex is not ("simplex" or "duplexlong" or "duplexshort")) throw new ArgumentException("打印参数无效。");
+            ValidateQueue(job.Settings.PrinterQueue);
+            var pages = PageSelection.Parse(job.Pages.Canonical, job.Document.PageCount);
+            if (pages.Canonical != job.Pages.Canonical || pages.Count != job.Pages.Count) throw new IOException("打印页码快照无效。");
+            await DocumentPreparation.VerifyAsync(job);
             var spool = Path.Combine(directory, "PrintJobs"); var staged = Path.Combine(spool, record.Label);
             try { Directory.CreateDirectory(spool); File.Copy(printable, staged, false); }
-            catch (FileNotFoundException ex) when (job != null) { throw PrintFailures.Create(PrintFailureCode.PreparedCopyInvalid, path, ex); }
+            catch (FileNotFoundException ex) { throw PrintFailures.Create(PrintFailureCode.PreparedCopyInvalid, path, ex); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { throw PrintFailures.Create(PrintFailureCode.LocalStorage, path, ex); }
-            if (job != null && DocumentWorker.Hash(staged) != job.Document.ContentHash) throw PrintFailures.Create(PrintFailureCode.PreparedCopyInvalid, path);
-            var start = Processes.StartInfo(Processes.Component("SumatraPDF.exe"), "-print-to", settings.PrinterQueue, "-print-settings", job?.PrintArguments ?? $"{copies}x,{duplex},fit,paper=A4", "-silent", staged);
+            if (DocumentWorker.Hash(staged) != job.Document.ContentHash) throw PrintFailures.Create(PrintFailureCode.PreparedCopyInvalid, path);
+            var start = Processes.StartInfo(Processes.Component("SumatraPDF.exe"), "-print-to", job.Settings.PrinterQueue, "-print-settings", job.PrintArguments, "-silent", staged);
             attempted = true;
             int exit = await SubmitProcess(start);
             if (exit != 0) throw new IOException($"打印组件退出码 {exit}。");

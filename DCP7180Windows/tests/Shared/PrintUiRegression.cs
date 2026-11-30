@@ -35,7 +35,7 @@ internal static partial class PrintUiRegression
     {
         Directory.CreateDirectory(output); Theme.PreviewDpi = 96;
         File.Copy(installationFile, Path.Combine(output, "word-support.json"));
-        Json.Save(Path.Combine(output, "settings.json"), new Settings { PrinterIp = "192.0.2.1", PrinterQueue = "Brother DCP-7180DN", QueueBoundIp = "192.0.2.1", OutputFolder = output });
+        Json.Save(Path.Combine(output, "settings.json"), new Settings { PrinterIp = "192.0.2.1", PrinterQueue = "Brother DCP-7180DN", OutputFolder = output });
         using var form = new MainForm(true, output);
         var shown = typeof(Form).GetFields(BindingFlags.Static | BindingFlags.NonPublic).Single(f => f.Name.Equals("s_shownEvent", StringComparison.OrdinalIgnoreCase));
         var events = (EventHandlerList)typeof(Component).GetProperty("Events", Flags)!.GetValue(form)!; var key = shown.GetValue(null)!; events.RemoveHandler(key, events[key]);
@@ -64,8 +64,9 @@ internal static partial class PrintUiRegression
     { foreach (Control child in root.Controls) { yield return child; foreach (var nested in Children(child)) yield return nested; } }
     internal static void Run(string output, int dpi = 96, bool layoutOnly = false)
     {
+        const string queue = @"\\printserver\Office queue";
         Directory.CreateDirectory(output); Theme.PreviewDpi = dpi;
-        Json.Save(Path.Combine(output, "settings.json"), new Settings { PrinterIp = "192.0.2.1", PrinterQueue = "Brother DCP-7180DN", QueueBoundIp = "192.0.2.1", OutputFolder = output });
+        Json.Save(Path.Combine(output, "settings.json"), new Settings { PrinterIp = "192.0.2.1", PrinterQueue = "Brother DCP-7180DN", OutputFolder = output });
         var names = new[] { "会议资料.docx", "项目说明.pdf", "报名登记表.doc", "合同附件.pdf", "发票.jpg", "现场照片.png" };
         int[] pageCounts = [12, 8, 3, 6, 1, 1]; var files = names.Select(x => Path.Combine(output, x)).ToArray();
         var prepared = new Dictionary<string, PreparedDocument>();
@@ -94,7 +95,10 @@ internal static partial class PrintUiRegression
         var batch = (PrintBatch)Get(form, "printBatch")!; var printing = (Printing)Get(form, "printing")!; var settings = (Settings)Get(form, "settings")!;
         typeof(MainForm).GetField("deviceChecked", Flags)!.SetValue(form, true);
         typeof(MainForm).GetField("printerStatus", Flags)!.SetValue(form, new PrinterStatus("Brother DCP-7180DN", "准备就绪", 0, 62, true));
-        printing.GetType().GetProperty("CheckPrinter", Flags)!.SetValue(printing, (Func<Settings, Task>)(_ => Task.CompletedTask));
+        settings.PrinterIp = "";
+        settings.PrinterQueue = queue;
+        string[] availableQueues = ["USB Office Printer", queue];
+        printing.GetType().GetProperty("InstalledQueues", Flags)!.SetValue(printing, (Func<IEnumerable<string>>)(() => availableQueues));
         var calls = new List<string[]>(); var gate = new TaskCompletionSource<int>();
         printing.GetType().GetProperty("SubmitProcess", Flags)!.SetValue(printing, (Func<ProcessStartInfo, Task<int>>)(start => { calls.Add(start.ArgumentList.ToArray()); return calls.Count == 2 ? gate.Task : Task.FromResult(0); }));
         var navigation = Get(form, "navigation")!; navigation.GetType().GetProperty("SelectedIndex", Flags)!.SetValue(navigation, 1);
@@ -128,6 +132,13 @@ internal static partial class PrintUiRegression
             }
             if (layoutOnly) return;
             form.ClientSize = new(1440, 1024); Refresh();
+            availableQueues = ["USB Office Printer"];
+            Complete((Task)Invoke(form, "StartPrintBatch")!);
+            Assert(calls.Count == 0 && batch.DeviceFailure == PrintFailureCode.QueueUnavailable && batch.PendingCount == 6,
+                "removed queue submitted a job or changed the pending files");
+            availableQueues = ["USB Office Printer", queue];
+            Complete((Task)Invoke(form, "RecheckPrintQueue")!);
+            Assert(batch.DeviceFailure == null, "restored queue could not be rechecked without a scan address");
             var run = (Task)Invoke(form, "StartPrintBatch")!; Wait(() => calls.Count == 2);
             Assert(batch.IsRunning && batch.Items[0].State == PrintItemState.Submitted && batch.Items[1].State == PrintItemState.Submitting, "not serial");
             Assert(!sides.Enabled && grid.Rows[2].Cells[3].ReadOnly && !Children(page).Single(x => x.Text == "添加文件").Enabled, "submit parameters editable");
@@ -136,12 +147,12 @@ internal static partial class PrintUiRegression
             settings.PrinterQueue = "changed after snapshot"; sides.SelectedIndex = 2;
             Click("停止后续提交"); gate.SetResult(0); Complete(run);
             Assert(calls.Count == 2 && batch.PendingCount == 4 && batch.SubmittedCount == 2, "stop did not preserve current admission");
-            Assert(calls[0][3] == "1-2,4-5,2x,duplexlong,fit,paper=A4" && calls[1][3] == "1x,duplexlong,fit,paper=A4" && calls.All(x => x[1] == "Brother DCP-7180DN"), "page ranges lost or snapshot changed mid-submit");
-            settings.PrinterQueue = "Brother DCP-7180DN"; batch.Items[2].Copies = 9;
+            Assert(calls[0][3] == "1-2,4-5,2x,duplexlong,fit" && calls[1][3] == "1x,duplexlong,fit" && calls.All(x => x[1] == queue), "page ranges lost or snapshot changed mid-submit");
+            settings.PrinterQueue = queue; batch.Items[2].Copies = 9;
             Capture("windows-table-stopped.png"); Complete((Task)Invoke(form, "StartPrintBatch")!);
-            Assert(calls.Count == 6 && calls[2][3] == "9x,duplexshort,fit,paper=A4" && calls.Select(x => x[^1]).Distinct().Count() == 6, "remaining jobs replayed or copies lost");
+            Assert(calls.Count == 6 && calls[2][3] == "9x,duplexshort,fit" && calls.Select(x => x[^1]).Distinct().Count() == 6, "remaining jobs replayed or copies lost");
             var history = Json.Read<List<PrintRecord>>(Path.Combine(output, "print-history.json"));
-            Assert(history.Count == 6 && history[0].File.EndsWith(".docx") && history[0].PreparedFile.EndsWith(".pdf") && history[0].Label.EndsWith(".pdf") && history[0].PrintedPages == 8, "Word source/history/staged format lost");
+            Assert(history.Count == 6 && history.All(x => x.Queue == queue) && history[0].File.EndsWith(".docx") && history[0].PreparedFile.EndsWith(".pdf") && history[0].Label.EndsWith(".pdf") && history[0].PrintedPages == 8, "Word source/history/staged format lost");
             Assert(history[2].Copies == 9 && history[0].BatchId != history[2].BatchId, "history parameters / batch identity wrong");
             Complete((Task)Invoke(form, "StartPrintBatch")!); Assert(calls.Count == 6, "finished batch replayed");
             RemoveAndReadd();
@@ -243,7 +254,7 @@ internal static partial class PrintUiRegression
     }
     static void CheckSubmissionFailures(string folder, PreparedDocument fixture)
     {
-        var options = new PrintBatchSettings("192.0.2.1", "Brother fixture", "192.0.2.1", "simplex");
+        var options = new PrintBatchSettings("USB Office Printer", "simplex");
         foreach (string failure in new[] { "before", "during", "history" })
         {
             var directory = Path.Combine(folder, failure); Directory.CreateDirectory(directory);
@@ -255,7 +266,7 @@ internal static partial class PrintUiRegression
             int launches = 0;
             var printer = new Printing(directory)
             {
-                CheckPrinter = _ => Task.CompletedTask,
+                InstalledQueues = () => [options.PrinterQueue],
                 SubmitProcess = _ => ++launches == 2 && failure == "during" ? Task.FromException<int>(new TimeoutException("fixture")) : Task.FromResult(0),
                 SaveRecords = (path, records) =>
                 {

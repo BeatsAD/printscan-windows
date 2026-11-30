@@ -51,7 +51,7 @@ internal sealed partial class MainForm : Form
     {
         preview = previewDirectory != null; directory = previewDirectory ?? Program.DataDirectory; Directory.CreateDirectory(directory);
         settingsPath = Path.Combine(directory, "settings.json"); settings = File.Exists(settingsPath) ? Json.Read<Settings>(settingsPath) : new();
-        if (preview) { settings.PrinterIp = "192.0.2.10"; settings.ScannerId = "preview"; settings.ScannerName = "Brother DCP-7180DN"; settings.ScannerBoundIp = settings.PrinterIp; settings.PrinterQueue = "Brother DCP-7180DN"; settings.QueueBoundIp = settings.PrinterIp; }
+        if (preview) { settings.PrinterIp = "192.0.2.10"; settings.ScannerId = "preview"; settings.ScannerName = "Brother DCP-7180DN"; settings.ScannerBoundIp = settings.PrinterIp; settings.PrinterQueue = "示例 Windows 打印队列"; }
         Text = AppName; AutoScaleMode = AutoScaleMode.None; Font = Theme.Font();
         ClientSize = new Size(920, 588); MinimumSize = new Size(800, 520); StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Surface;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
@@ -104,7 +104,7 @@ internal sealed partial class MainForm : Form
         };
         ticker.Start();
         DpiChanged += (_, _) => BeginInvoke(() => { ConstrainToWorkArea(); LayoutShell(); foreach (var p in pages.Values) { p.PerformLayout(); p.FitContent(); } Invalidate(true); });
-        navigation.SelectedIndex = HasPrinterAddress ? 0 : PageNames.Length - 1;
+        navigation.SelectedIndex = HasPrinterAddress ? 0 : 1;
         Shown += async (_, _) =>
         {
             FitWindow();
@@ -247,7 +247,7 @@ internal sealed partial class MainForm : Form
     }
     bool HasPrinterAddress => !string.IsNullOrWhiteSpace(settings.PrinterIp);
     bool ScannerBound => HasPrinterAddress && settings.ScannerId.Length > 0 && settings.ScannerBoundIp == settings.PrinterIp;
-    bool QueueBound => HasPrinterAddress && settings.PrinterQueue.Length > 0 && settings.QueueBoundIp == settings.PrinterIp;
+    bool HasPrintQueue => !string.IsNullOrWhiteSpace(settings.PrinterQueue);
     async Task ValidateScanner()
     {
         if (!ScannerBound) throw new ScanFailureException(ScanFailureCode.ScannerBinding, "请在电脑上绑定当前打印机对应的扫描仪。");
