@@ -39,3 +39,7 @@ dotnet run --project DCP7180Windows/tests/PrintScan.Tests -- DCP7180Windows/outp
 - `DCP7180Windows/` 保存 Windows 桌面应用、安装器、Go 桥接服务、构建脚本和测试。
 - `shared/phone-web/` 保存手机网页源码。修改后运行同步脚本更新 Go 嵌入目录。
 - 依赖版本、来源及哈希见 [Windows 组件清单](DCP7180Windows/assets/dependency-lock.json) 和 [网页组件清单](shared/phone-web/dependency-lock.json)。随安装包或便携包再分发时，保留第三方声明与许可，并按相应许可提供完整对应源码。
+
+## 许可证
+
+PrintScan 自有代码采用 [MIT 许可证](LICENSE)。仓库内随附及构建时获取的第三方组件和资源保留各自的许可证与版权声明。
