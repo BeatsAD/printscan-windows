@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>PrintScanSetup</AssemblyName><ApplicationIcon>../../assets/AppIcon.ico</ApplicationIcon>
+    <Title>打印与扫描 安装程序</Title>
+    <AssemblyTitle>打印与扫描 安装程序</AssemblyTitle>
+    <ApplicationManifest>../PrintScan.App/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="../../output/payload.zip" LogicalName="payload.zip" /></ItemGroup>
+</Project>

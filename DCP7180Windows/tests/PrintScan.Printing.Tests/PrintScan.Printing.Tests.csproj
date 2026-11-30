@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/PrintScan.App/PrintScan.App.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PrintUiRegression.cs" Link="PrintUiRegression.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Shared/PageRangeUiRegression.cs" Link="PageRangeUiRegression.cs" /></ItemGroup>
+  <ItemGroup><Content Include="Fixtures/*.doc" CopyToOutputDirectory="PreserveNewest" /><Content Include="Fixtures/*.docx" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>

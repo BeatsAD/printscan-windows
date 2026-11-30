@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>PrintScan</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>../../assets/AppIcon.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../PrintScan.Core/PrintScan.Core.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="QRCoder" Version="1.6.0" /></ItemGroup>
+  <ItemGroup><PackageReference Include="PdfPig" Version="0.1.16" /></ItemGroup>
+  <ItemGroup><Content Include="../../assets/*" Exclude="../../assets/AppIcon.ico" Link="Components/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="../../assets/Icons/*.png" Link="Components/Icons/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>

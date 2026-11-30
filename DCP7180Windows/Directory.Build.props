@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <Version>1.5.6</Version>
+    <Company>PrintScan</Company>
+    <Product>打印与扫描</Product>
+    <Title>打印与扫描</Title>
+    <AssemblyTitle>打印与扫描</AssemblyTitle>
+  </PropertyGroup>
+</Project>

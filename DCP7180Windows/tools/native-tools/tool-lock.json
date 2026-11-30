@@ -1,0 +1,14 @@
+[
+  {
+    "name": "makensis",
+    "version": "3.13",
+    "sha256": "02605964f5fb05003331867c10cf89dbfa0bf4eeeca7ee397787a4d8084837ac",
+    "url": "https://ghcr.io/v2/homebrew/core/makensis/blobs/sha256:02605964f5fb05003331867c10cf89dbfa0bf4eeeca7ee397787a4d8084837ac"
+  },
+  {
+    "name": "sevenzip",
+    "version": "26.06",
+    "sha256": "3a2a69f415e709b3f961f1ef9596537bc82d611359bfe6c494ad085281a17aa3",
+    "url": "https://ghcr.io/v2/homebrew/core/sevenzip/blobs/sha256:3a2a69f415e709b3f961f1ef9596537bc82d611359bfe6c494ad085281a17aa3"
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "version": "26.8.3",
+  "sourceUrl": "https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi",
+  "sourceSha256": "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94",
+  "sourceBytes": 376311808,
+  "fileCount": 19401,
+  "unpackedBytes": 1581694038,
+  "package": "Word支持包-26.8.3-Windows-x64.zip",
+  "packageBytes": 513369464,
+  "packageSha256": "2AAA3BCA8920DEE7BD186566145360A422EC8E89871368C29333BE1AF15038BB",
+  "licensing": "Unmodified upstream runtime and bundled license/readme files; official MSI VC runtime kept app-local.",
+  "preparation": "Full LibreOffice directory, official System64 VC DLLs and Fonts; no DLL trimming or system registration."
+}

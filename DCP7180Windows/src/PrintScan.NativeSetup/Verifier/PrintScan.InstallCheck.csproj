@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>PrintScanInstallCheck</AssemblyName>
+    <Title>打印与扫描 安装校验</Title><AssemblyTitle>打印与扫描 安装校验</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup><Compile Include="../../PrintScan.Setup/InstallFiles.cs" Link="InstallFiles.cs" /></ItemGroup>
+</Project>

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f0f0f6">
+  <title>扫描</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/ui.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="notice" class="notice" role="alert" hidden></div>
+  <div id="boot-panel" class="page pair-page"><h1>扫描</h1><p id="boot-message" class="subtitle boot-message" role="status">正在连接电脑…</p></div>
+  <main id="pair-panel" class="page pair-page" hidden>
+    <h1>连接电脑</h1>
+    <div class="pair-card group">
+      <span class="icon icon-flatbed pair-art" aria-hidden="true"></span>
+      <p id="pair-message">请在电脑应用中开启“手机远程扫描”，扫描配对二维码。</p>
+      <form id="pair-form" hidden>
+        <label for="phone-name">手机名称</label>
+        <input id="phone-name" maxlength="40" autocomplete="off" value="我的手机">
+        <button class="primary" id="pair-button" type="submit">请求配对</button>
+      </form>
+    </div>
+  </main>
+  <div id="scan-panel" hidden>
+    <section id="page-scan" class="page home-page" aria-labelledby="scan-title">
+      <header class="home-header">
+        <h1 id="scan-title">扫描</h1>
+        <button class="icon-button history-button" type="button" data-go="history" aria-label="扫描记录"><span class="icon icon-clock" aria-hidden="true"></span></button>
+        <div class="connection"><span id="device-dot" class="dot" aria-hidden="true"></span><span id="device-status" role="status">正在连接电脑…</span></div>
+      </header>
+      <form id="scan-form">
+        <fieldset class="source-field">
+          <legend>原稿</legend>
+          <div class="sources">
+            <label class="source-option"><input type="radio" name="source" value="flatbed" checked><span class="source-face"><span class="icon icon-flatbed source-art" aria-hidden="true"></span><strong>平板</strong><span class="selection-mark"><span class="icon icon-check" aria-hidden="true"></span></span></span></label>
+            <label class="source-option"><input type="radio" name="source" value="feeder"><span class="source-face"><span class="icon icon-feeder source-art" aria-hidden="true"></span><strong>进稿器</strong><span class="selection-mark"><span class="icon icon-check" aria-hidden="true"></span></span></span></label>
+          </div>
+        </fieldset>
+        <fieldset class="settings-field">
+          <legend>扫描设置</legend>
+          <div class="group settings-group">
+            <button class="setting-row" type="button" data-choice="resolution"><span>清晰度</span><span class="setting-value" id="resolution-label">300 dpi</span><span class="icon icon-chevron-right" aria-hidden="true"></span></button>
+            <button class="setting-row" type="button" data-choice="color"><span>色彩</span><span class="setting-value" id="color-label">彩色</span><span class="icon icon-chevron-right" aria-hidden="true"></span></button>
+            <button class="setting-row" type="button" data-choice="format"><span>格式</span><span class="setting-value" id="format-label">PDF</span><span class="icon icon-chevron-right" aria-hidden="true"></span></button>
+          </div>
+          <div class="visually-hidden" aria-hidden="true">
+            <select id="resolution" name="resolution" tabindex="-1"><option value="150">150 dpi</option><option value="300" selected>300 dpi</option><option value="600">600 dpi</option></select>
+            <select id="color" name="color" tabindex="-1"><option value="color">彩色</option><option value="gray">灰度</option></select>
+            <select id="format" name="format" tabindex="-1"><option value="pdf">PDF</option><option value="jpeg">JPEG</option></select>
+          </div>
+        </fieldset>
+      </form>
+      <section class="home-records" aria-labelledby="home-records-title"><h2 id="home-records-title">扫描记录</h2><p id="empty-tasks" class="empty-state">暂无记录</p><div id="tasks" aria-live="polite"></div></section>
+      <div class="bottom-action home-action"><button class="primary" type="submit" form="scan-form" id="start-button" disabled><span>开始扫描</span><span class="visually-hidden" aria-hidden="true"></span></button><p id="start-hint" class="action-hint" role="status" hidden></p></div>
+    </section>
+    <section id="page-history" class="page history-page" aria-labelledby="history-title" hidden>
+      <nav class="back-nav"><button class="text-button" data-go="scan"><span class="icon icon-chevron-left" aria-hidden="true"></span>扫描</button></nav>
+      <h1 id="history-title">扫描记录</h1><p id="history-device" class="subtitle">电脑</p>
+      <div id="history-list" class="history-list"></div>
+      <div class="bottom-action history-action"><button class="primary" data-go="scan">新扫描</button></div>
+    </section>
+    <section id="page-preview" class="page preview-page" aria-labelledby="preview-title" hidden>
+      <nav class="back-nav"><button class="text-button" data-go="history"><span class="icon icon-chevron-left" aria-hidden="true"></span>扫描记录</button></nav>
+      <h1 id="preview-title">文件预览</h1><p id="preview-name" class="subtitle filename"></p>
+      <div id="document-frame" class="document-frame" aria-busy="true"><canvas id="pdf-canvas" aria-label="扫描文档预览" hidden></canvas><img id="jpeg-preview" alt="扫描文档预览" hidden><div id="preview-feedback" class="preview-feedback" role="status">正在加载…</div><button id="preview-retry" class="secondary" hidden>重试</button></div>
+      <div class="page-stepper" aria-label="文档翻页"><button class="icon-button" id="previous-page" aria-label="上一页" disabled><span class="icon icon-chevron-left" aria-hidden="true"></span></button><span id="page-indicator" aria-live="polite">— / —</span><button class="icon-button" id="next-page" aria-label="下一页" disabled><span class="icon icon-chevron-right" aria-hidden="true"></span></button></div>
+      <div class="bottom-action preview-action"><a id="preview-download" class="primary" aria-disabled="true">下载文件</a></div>
+    </section>
+    <section id="page-download" class="page download-page" aria-labelledby="download-title" hidden>
+      <nav class="back-nav"><button class="text-button" id="back-to-preview"><span class="icon icon-chevron-left" aria-hidden="true"></span>文件预览</button></nav>
+      <h1 id="download-title">下载文件</h1>
+      <div class="download-ready"><div class="download-art"><span class="icon icon-pdf" id="download-hero-icon" aria-hidden="true"></span><span class="ready-check"><span class="icon icon-check" aria-hidden="true"></span></span></div><h2 id="download-state" role="status">文件已就绪</h2></div>
+      <div class="group file-summary"><span class="icon icon-pdf" id="download-file-icon" aria-hidden="true"></span><div><p id="download-name" class="filename"></p><p id="download-meta" class="file-meta"></p></div></div>
+      <p id="download-error" class="download-error" role="alert" hidden></p>
+      <div class="bottom-action download-action"><p class="download-hint">由浏览器保存到手机</p><a id="download-link" class="primary" aria-disabled="true">下载文件</a><button class="text-button return-scan" data-go="scan">返回扫描</button></div>
+    </section>
+  </div>
+  <dialog id="choice-sheet" class="choice-sheet" aria-labelledby="choice-title"><div class="sheet-heading"><h2 id="choice-title"></h2><button class="text-button" id="close-choice">完成</button></div><div id="choice-options"></div></dialog>
+</body>
+</html>

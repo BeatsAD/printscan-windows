@@ -1,0 +1,12 @@
+PDF document metadata: PdfPig 0.1.16
+Project: https://github.com/UglyToad/PdfPig
+Package: https://www.nuget.org/packages/PdfPig/0.1.16
+License and bundled notices: PdfPig-LICENSE.txt
+
+Optional offline Word document preparation: LibreOffice 26.8.3 (Windows x64)
+Project: https://www.libreoffice.org/
+The separate Word support package preserves the full LibreOffice runtime,
+upstream readmes, licenses, and notices. Official MSI VC runtime files are
+included beside its executable. It runs as a separate, local process.
+Exact source and package hashes: docs/word-batch-print-20261117/word-support-lock.json
+Documents are not uploaded for conversion.

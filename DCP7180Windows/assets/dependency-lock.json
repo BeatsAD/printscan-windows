@@ -1,0 +1,12 @@
+[
+  {
+    "file": "SumatraPDF.exe",
+    "release": "3.6.1",
+    "url": "https://files.sumatrapdfreader.org/software/sumatrapdf/rel/3.6.1/SumatraPDF-3.6.1-64.zip",
+    "archiveSha256": "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544",
+    "sha256": "719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0",
+    "sourceUrl": "https://codeload.github.com/sumatrapdfreader/sumatrapdf/zip/16c59fde8b824ab54c56f23aef910a6fdd874ad0",
+    "sourceSha256": "cba9278da178c37e73dd1b55ee6f3a1284307777ea75cc3be26daabdd121fde2",
+    "archiveMember": "SumatraPDF-3.6.1-64.exe"
+  }
+]
